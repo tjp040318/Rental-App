@@ -6,6 +6,7 @@ import type { Server, IncomingMessage, ServerResponse } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { WebContext } from './web/context.ts';
 import { userOf, can, staffName, seesHousehold } from './web/context.ts';
 import { usersPage, viewAs } from './web/people.ts';
@@ -16,6 +17,8 @@ import type { Perm } from './auth/roles.ts';
 import { esc, staffPage, renterPage, tabs } from './web/ui.ts';
 import { accountingPage } from './web/accounting.ts';
 import { searchPage } from './web/search.ts';
+import { inboxPage, renterMessagesPage, unreadForRenter } from './web/messages.ts';
+import { unreadFromRenters } from './ops/messages.ts';
 import type { NavGroup } from './web/ui.ts';
 import { households } from './web/context.ts';
 import { todayPage, pipelinePage, householdPage, homesPage, rentPage, residentsPage } from './web/staff.ts';
@@ -23,8 +26,9 @@ import { pickerPage, homesListing, renterHome, residentBar } from './web/renter.
 import { overview, rentRollPage, delinquencyPage, expiringPage, checksPage, connectionsPage, sendBackCsv, systemsIn, sysName } from './web/reports.ts';
 import {
   WorkflowError, createInquiry, reply, bookTour, markTour, submitApplication, decide, sendLease, sign, remind, countersign,
-  completeItem, handOverKeys, markLost, pay, setAutopay, nextStep, makeOps, fmtDate,
+  completeItem, handOverKeys, markLost, pay, setAutopay, nextStep, makeOps, fmtDate, recordPayment, postAdjustment,
 } from './ops/leasing.ts';
+import { sendMessage, TEMPLATES, personalize, seedMessages } from './ops/messages.ts';
 import type { ApplicationInput } from './ops/leasing.ts';
 import { seedWorkflows } from './ops/seed.ts';
 import { seedWork } from './ops/maintenance.ts';
@@ -51,11 +55,12 @@ function nav(c: WebContext): NavGroup[] {
     can(c, 'residents.view') ? { href: '/residents', label: 'Residents', icon: 'residents', match: under('/residents', '/rent') } : undefined,
     leasing ? { href: '/homes', label: 'Homes', icon: 'homes' } : undefined,
     can(c, 'maintenance.all') || can(c, 'maintenance.request') ? { href: '/work', label: 'Maintenance', icon: 'work', match: under('/work'), count: workAlerts(c).length } : undefined,
+    can(c, 'messages') ? { href: '/messages', label: 'Messages', icon: 'messages', count: unreadCount(c) } : undefined,
     can(c, 'money.view') ? { href: '/accounting', label: 'Accounting', icon: 'accounting', match: under('/accounting') } : undefined,
     can(c, 'reports.view') ? { href: '/reports', label: 'Reports', icon: 'reports', match: under('/reports', '/rent-roll', '/delinquency', '/expiring', '/checks') } : undefined,
     setupHref ? { href: setupHref, label: 'Setup', icon: 'setup', match: under('/connections', '/users') } : undefined,
   ].filter((i): i is NonNullable<typeof i> => !!i);
-  return [{ items }, { title: 'Coming next', items: [], soon: ['Messages', 'Renewals', 'Move-out'] }];
+  return [{ items }, { title: 'Coming next', items: [], soon: ['Renewals', 'Move-out'] }];
 }
 
 /** The tabs across the top of a section, for pages that belong together. Hidden when a role sees only one. */
@@ -72,6 +77,13 @@ function sectionTabs(c: WebContext, path: string, url: URL): string {
   return items.length > 1 ? tabs(items.map((i) => ({ label: i.label, href: i.href, on: i.href.split('?')[0] === path }))) : '';
 }
 
+function unreadCount(c: WebContext): number {
+  const seen = new Set(households(c).map((h) => h.id));
+  let n = 0;
+  for (const [id, k] of unreadFromRenters(c.x)) if (seen.has(id)) n += k;
+  return n;
+}
+
 function workTitle(c: WebContext): string {
   if (can(c, 'maintenance.all')) return 'Work orders';
   if (can(c, 'maintenance.assigned')) return 'My jobs';
@@ -85,6 +97,7 @@ const PAGE_PERM: [RegExp, Perm[]][] = [
   [/^\/leasing\/h\d+$/, ['leasing.view', 'money.view']],
   [/^\/rent$/, ['money.view']],
   [/^\/accounting$/, ['money.view']],
+  [/^\/messages$/, ['messages']],
   [/^\/search$/, ['leasing.view', 'money.view', 'reports.view', 'residents.view']],
   [/^\/residents$/, ['residents.view']],
   [/^\/(reports|rent-roll|delinquency|expiring|checks)$/, ['reports.view']],
@@ -159,6 +172,10 @@ export function render(c: WebContext, rawUrl: string): Out {
     const a = accountingPage(c, url);
     return staff('Accounting', a.body, `Every property's money, as of ${esc(fmtDate(c.today))}`, undefined, { tabs: a.tabs });
   }
+  if (path === '/messages') {
+    const m = inboxPage(c, url);
+    return staff('Messages', m.body, m.unread ? `${m.unread} unread from renters and residents` : 'Every conversation with renters and residents', undefined, { tabs: m.tabs });
+  }
   if (path === '/search') return staff('Search', searchPage(c, url.searchParams.get('q') ?? ''), url.searchParams.get('q') ? `Results for "${esc(url.searchParams.get('q'))}"` : undefined);
   const hm = path.match(/^\/leasing\/(h\d+)$/);
   if (hm) {
@@ -199,14 +216,19 @@ export function render(c: WebContext, rawUrl: string): Out {
   if (rp) {
     const h = c.x.ops.get(rp[1]);
     const w = rp[2] === 'new' ? undefined : work(c.x).get(rp[2]);
-    if (h && ['resident', 'moving_in'].includes(h.stage) && rp[2] === 'new') return html(renterPage({ title: 'Report a problem', body: reportPage(c, h), url, who: h.name, back: `/renter/${h.id}`, bar: residentBar(h, 'repairs') }));
+    if (h && ['resident', 'moving_in'].includes(h.stage) && rp[2] === 'new') return html(renterPage({ title: 'Report a problem', body: reportPage(c, h), url, who: h.name, back: `/renter/${h.id}`, bar: residentBar(h, 'repairs', unreadForRenter(c, h)) }));
     if (h && w && w.householdId === h.id) return html(renterPage({ title: w.title, body: residentWorkPage(c, h, w), url, who: h.name, back: `/renter/${h.id}` }));
     return notFound();
+  }
+  const rmsg = path.match(/^\/renter\/(h\d+)\/messages$/);
+  if (rmsg) {
+    const h = c.x.ops.get(rmsg[1]);
+    if (h) return html(renterPage({ title: 'Messages', body: renterMessagesPage(c, h), url, who: h.name, back: `/renter/${h.id}`, bar: residentBar(h, 'messages', 0) }));
   }
   const rm = path.match(/^\/renter\/(h\d+)$/);
   if (rm) {
     const h = c.x.ops.get(rm[1]);
-    if (h) return html(renterPage({ title: h.name, body: renterHome(c, h), url, who: h.name, bar: residentBar(h, 'home') }));
+    if (h) return html(renterPage({ title: h.name, body: renterHome(c, h), url, who: h.name, bar: residentBar(h, 'home', unreadForRenter(c, h)) }));
   }
   return notFound();
 }
@@ -278,6 +300,43 @@ export function act(c: WebContext, action: string, f: URLSearchParams): { ok: st
     case 'keys': handOverKeys(x, id, staffName(c)); return { ok: 'Keys handed over. They\'re a resident now.' };
     case 'lost': markLost(x, id, str(f, 'reason')); return { ok: 'Lead closed.' };
     case 'pay': pay(x, id, str(f, 'method') === 'card' ? 'card' : 'bank'); return { ok: 'Payment sent (simulated).' };
+    case 'record_payment': {
+      const h = recordPayment(x, id, dollars(f, 'amount', 'the amount received'), str(f, 'method') === 'money_order' ? 'money_order' : 'check', staffName(c), str(f, 'note'));
+      return { ok: `Payment recorded for ${h.name}. It's queued back to their system.` };
+    }
+    case 'adjust': {
+      const kind = str(f, 'kind') === 'credit' ? 'credit' : 'charge';
+      postAdjustment(x, id, kind, dollars(f, 'amount', 'the amount'), str(f, 'description'), staffName(c));
+      return { ok: kind === 'credit' ? 'Credit posted.' : 'Charge posted.' };
+    }
+    case 'message': {
+      const h = x.ops.get(id) ?? (() => { throw new WorkflowError('That person isn\'t on file.'); })();
+      const asRenter = (f.get('back') ?? '').startsWith('/renter');
+      const ch = str(f, 'channel');
+      sendMessage(x, h, asRenter ? 'renter' : 'staff', asRenter ? h.name : staffName(c), str(f, 'body'), ch === 'email' || ch === 'text' || ch === 'app' ? ch : undefined);
+      return { ok: asRenter ? 'Sent. The office usually answers within a few hours.' : `Message sent to ${h.name} (simulated).` };
+    }
+    case 'start_convo': {
+      const h = x.ops.get(str(f, 'to'));
+      if (!h || !seesHousehold(c, h)) throw new WorkflowError('Pick someone to message.');
+      return { ok: '', to: `/messages?open=${h.id}` };
+    }
+    case 'bulk': {
+      const ids = [...new Set(f.getAll('ids'))];
+      const hs = ids.map((i) => x.ops.get(i)).filter((h): h is NonNullable<typeof h> => !!h && seesHousehold(c, h));
+      if (!hs.length) throw new WorkflowError('Tick at least one household first.');
+      const tpl = TEMPLATES.find((t) => t.key === str(f, 'template'));
+      const typed = str(f, 'body');
+      if (!tpl && !typed) throw new WorkflowError('Pick a message or write one.');
+      let sent = 0, skipped = 0;
+      for (const h of hs) {
+        if (tpl && !typed && !tpl.fits(x, h)) { skipped++; continue; }
+        sendMessage(x, h, 'staff', staffName(c), typed ? personalize(x, h, typed) : tpl!.body(x, h));
+        sent++;
+      }
+      if (!sent) throw new WorkflowError(`That message doesn't fit anyone you picked${tpl ? ` (${tpl.label.toLowerCase()})` : ''}.`);
+      return { ok: `Sent to ${sent} household${sent > 1 ? 's' : ''} (simulated)${skipped ? `. Skipped ${skipped} it didn't fit` : ''}.` };
+    }
     case 'autopay': {
       const on = f.get('on') === 'yes';
       setAutopay(x, id, on, str(f, 'method') === 'card' ? 'card' : 'bank');
@@ -299,7 +358,7 @@ const safeBack = (v: string | null) => {
 const withMsg = (to: string, key: 'ok' | 'err', msg: string) => `${to}${to.includes('?') ? '&' : '?'}${key}=${encodeURIComponent(msg)}`;
 
 /** Handles a posted form: run the step, then send the browser back with a short message. */
-const RESIDENT_ACTIONS = new Set(['book_new', 'apply', 'sign', 'pay', 'autopay', 'book_tour', 'item']);
+const RESIDENT_ACTIONS = new Set(['book_new', 'apply', 'sign', 'pay', 'autopay', 'book_tour', 'item', 'message']);
 
 export function post(c: WebContext, rawUrl: string, body: string): Out {
   const m = new URL(rawUrl, 'http://local').pathname.match(/^\/do\/([a-z_]+)$/);
@@ -327,7 +386,7 @@ export function post(c: WebContext, rawUrl: string, body: string): Out {
   }
   try {
     const r = act(c, m[1], f);
-    return redirect(withMsg(r.to ?? back, 'ok', r.ok));
+    return redirect(r.ok ? withMsg(r.to ?? back, 'ok', r.ok) : r.to ?? back);
   } catch (e) {
     if (e instanceof WorkflowError) return redirect(withMsg(back, 'err', e.message));
     throw e;
@@ -341,14 +400,34 @@ function withUser(ctx: WebContext, req: IncomingMessage): WebContext {
   return u ? { ...ctx, user: u } : ctx;
 }
 
+/**
+ * The password gate for a copy that is online. When DEMO_PASSWORD is set, every page asks for it
+ * (any user name works). Comparing hashes keeps the check constant-time whatever the guess's length.
+ */
+export function gateOk(authHeader: string | undefined, password: string | undefined): boolean {
+  if (!password) return true;
+  const m = /^Basic\s+([A-Za-z0-9+/=]+)$/.exec(authHeader ?? '');
+  if (!m) return false;
+  const given = Buffer.from(m[1], 'base64').toString('utf8');
+  const pass = given.includes(':') ? given.slice(given.indexOf(':') + 1) : '';
+  const h = (v: string) => createHash('sha256').update(v).digest();
+  return timingSafeEqual(h(pass), h(password));
+}
+
+const SECURITY_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' };
+
 function send(res: ServerResponse, out: Out): void {
-  res.writeHead(out.status, { 'Content-Type': out.type, 'Cache-Control': 'no-store', ...out.headers });
+  res.writeHead(out.status, { 'Content-Type': out.type, 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...out.headers });
   res.end(out.body);
 }
 
-export function startWeb(ctx: WebContext, port = 3000, host = '127.0.0.1'): Promise<{ server: Server; url: string }> {
-  const fail = (res: ServerResponse, e: unknown) => { console.error(e); send(res, { status: 500, type: 'text/plain', body: `Something broke: ${(e as Error).message}` }); };
+export function startWeb(ctx: WebContext, port = 3000, host = '127.0.0.1', password?: string): Promise<{ server: Server; url: string }> {
+  const fail = (res: ServerResponse, e: unknown) => { console.error(e); send(res, { status: 500, type: 'text/plain', body: 'Something broke on our side. The details are in the server log.' }); };
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    if (req.url === '/healthz') return send(res, { status: 200, type: 'text/plain', body: 'ok' });
+    if (!gateOk(req.headers.authorization, password)) {
+      return send(res, { status: 401, type: 'text/plain; charset=utf-8', body: 'This demo needs the password.', headers: { 'WWW-Authenticate': 'Basic realm="HaiRent demo", charset="UTF-8"' } });
+    }
     if (req.method === 'POST') {
       let body = '';
       req.setEncoding('utf8');
@@ -375,6 +454,7 @@ export async function loadWebDemo(): Promise<WebContext & { close: () => void }>
   const x = makeOps(demo.store, demo.today);
   seedWorkflows(x);
   seedWork(x);
+  seedMessages(x);
   return { store: demo.store, today: demo.today, connections: demo.connections, x, close: demo.close };
 }
 
@@ -382,8 +462,18 @@ export async function loadWebDemo(): Promise<WebContext & { close: () => void }>
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const ctx = await loadWebDemo();
   const port = Number(process.env.PORT ?? 3000);
+  const host = process.env.HOST || '127.0.0.1';
+  const password = process.env.DEMO_PASSWORD || undefined;
+  const local = host === '127.0.0.1' || host === 'localhost';
+  // Never put an open copy on the internet by accident: anyone could switch to any role.
+  if (!local && !password && process.env.ALLOW_OPEN !== '1') {
+    console.error('Refusing to start on a public address without DEMO_PASSWORD. Set DEMO_PASSWORD (or ALLOW_OPEN=1 if you really mean it).');
+    ctx.close();
+    process.exit(1);
+  }
   try {
-    const { url } = await startWeb(ctx, port);
+    const { url } = await startWeb(ctx, port, host, password);
+    if (password) console.log('Password gate is on (DEMO_PASSWORD).');
     console.log(`\nThe app is running. Open this in your browser:\n\n    ${url}          (leasing office)\n    ${url}/renter   (renter app)\n\nPress Ctrl+C to stop.`);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') console.error(`Port ${port} is busy. Try: PORT=3001 npm run web`);

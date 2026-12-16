@@ -1,0 +1,13 @@
+# One-click setup for Render (render.com). Create a free account, choose "New > Blueprint",
+# point it at this repository, and fill in DEMO_PASSWORD when it asks.
+services:
+  - type: web
+    name: hairent-demo
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: DEMO_PASSWORD
+        sync: false

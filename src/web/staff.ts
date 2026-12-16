@@ -5,104 +5,22 @@ import { can, households, homes, feeIssues, seesPropName, userOf, seesHousehold 
 import { whoCan } from '../auth/roles.ts';
 import { esc, card, chip, stat, table, form, button, field, input, select, stepper, APP_NAME, tabs, drawer, avatar, icon } from './ui.ts';
 import {
-  availability, nextStep, balance, lateFeeIssues, unitInfo, money, fmtDate, fmtWhen, tourKindLabel, leaseDraft, systemName,
+  availability, nextStep, balance, METHOD_LABEL, lateFeeIssues, unitInfo, money, fmtDate, fmtWhen, tourKindLabel, leaseDraft, systemName,
 } from '../ops/leasing.ts';
 import type { Todo } from '../ops/leasing.ts';
 import { PIPELINE, RENTER_STEPS } from '../ops/types.ts';
 import type { Household, Stage } from '../ops/types.ts';
-import { CRITERIA_TEXT, FEES, ncLateFeeCapCents, fullMonthlyCents } from '../ops/rules.ts';
+import { CRITERIA_TEXT, FEES, ncLateFeeCapCents, fullMonthlyCents, addDays } from '../ops/rules.ts';
+import { unreadFromRenters, TEMPLATES } from '../ops/messages.ts';
 import { householdRepairs, workAlerts } from './work.ts';
+import { householdDrawer, openHref, STEP_INDEX, STAGE_CHIP, history, historyList, personCell } from './panel.ts';
+export { householdDrawer, openHref, STEP_INDEX } from './panel.ts';
 import { rentRoll } from '../product/reports.ts';
 import type { Unit } from '../model.ts';
 
 const urgencyChip = (u: Todo['urgency']) => u === 'now' ? chip('Now', 'bad') : u === 'today' ? chip('Today', 'warn') : chip('Soon', 'gray');
 
 const ORDER = { now: 0, today: 1, soon: 2 } as const;
-
-/** Where a household sits on the renter's path, as a thin track (used in the side panel). */
-function track(h: Household): string {
-  const i = STEP_INDEX[h.stage];
-  const n = RENTER_STEPS.length;
-  const stopped = h.stage === 'denied' || h.stage === 'lost';
-  const label = h.stage === 'resident' ? 'Living here, paying rent' : stopped ? (h.stage === 'denied' ? 'Application denied' : 'Lead closed') : RENTER_STEPS[i];
-  return `<div class="track${stopped ? ' stopped' : ''}">${RENTER_STEPS.map((_, k) => `<span class="${k < i || h.stage === 'resident' ? 'done' : k === i ? 'now' : ''}"></span>`).join('')}</div>
-    <div class="tracklabel"><span>${esc(label)}</span><span>${h.stage === 'resident' ? 'Every step done' : `Step ${i + 1} of ${n}`}</span></div>`;
-}
-
-const STAGE_CHIP: Record<Stage, [string, 'teal' | 'good' | 'warn' | 'bad' | 'gray' | 'indigo']> = {
-  inquiry: ['New lead', 'teal'], tour_booked: ['Tour booked', 'teal'], toured: ['Toured', 'teal'], applied: ['Applied', 'indigo'], approved: ['Approved', 'good'],
-  lease_sent: ['Lease out', 'indigo'], moving_in: ['Moving in', 'good'], resident: ['Resident', 'good'], denied: ['Denied', 'bad'], lost: ['Closed', 'gray'],
-};
-
-/** Adds the side-panel parameters to a page address. */
-export function openHref(base: string, id: string, ptab = 'overview'): string {
-  return `${base}${base.includes('?') ? '&' : '?'}open=${id}${ptab === 'overview' ? '' : `&ptab=${ptab}`}`;
-}
-
-/** The side panel for one household: everything about them in tabs, with the next step on top. */
-export function householdDrawer(c: WebContext, h: Household, base: string, ptab: string): string {
-  const { x } = c;
-  const info = unitInfo(x, h.unitId);
-  const t = nextStep(x, h);
-  const here = openHref(base, h.id, ptab);
-  const showMoney = can(c, 'money.view') && (h.stage === 'resident' || h.stage === 'moving_in');
-  const list: { key: string; label: string; show: boolean }[] = [
-    { key: 'overview', label: 'Overview', show: true },
-    { key: 'application', label: 'Application', show: !!h.application },
-    { key: 'lease', label: 'Lease', show: !!h.lease },
-    { key: 'money', label: 'Money', show: showMoney },
-    { key: 'activity', label: 'Activity', show: true },
-  ];
-  const visible = list.filter((l) => l.show);
-  const active = visible.some((l) => l.key === ptab) ? ptab : 'overview';
-  const fact = (label: string, value: string) => value ? `<div><dt>${esc(label)}</dt><dd>${value}</dd></div>` : '';
-  let body = '';
-  if (active === 'overview') {
-    const work = can(c, 'leasing.work');
-    const quick = [
-      work && !h.repliedAt && ['inquiry', 'tour_booked'].includes(h.stage) ? form('reply', h.id, here, button('Send reply with tour times')) : '',
-      work && h.stage === 'tour_booked' ? form('tour_done', h.id, here, button('They toured')) : '',
-      work && h.stage === 'tour_booked' ? form('no_show', h.id, here, button('They didn\'t show', 'secondary')) : '',
-      h.stage === 'lease_sent' && h.lease?.signers.every((s) => s.role === 'manager' || s.signedAt) && can(c, 'lease.countersign') ? form('countersign', h.id, here, button('Countersign and open move-in')) : '',
-      h.stage === 'moving_in' && h.moveIn?.every((i) => i.who !== 'renter' || i.doneAt) && can(c, 'keys') ? form('keys', h.id, here, button('Hand over keys')) : '',
-    ].filter(Boolean).join('');
-    const b = showMoney ? balance(x, h) : undefined;
-    body = `${t ? card(`<div class="eyebrow" style="color:var(--accent)">Next step · ${t.who === 'staff' ? 'yours' : 'theirs'}</div><h3 style="font-size:16px">${esc(t.title)}</h3><p class="muted" style="margin:0">${esc(t.detail)}</p>${quick ? `<div class="btnrow">${quick}</div>` : ''}`, 'next') : ''}
-      ${card(`<dl class="facts">${fact('Home', esc(info?.label ?? 'Not picked yet'))}${fact('Every month, all in', info ? esc(money(fullMonthlyCents(h.lease?.rentCents ?? info.rentCents))) : '')}
-        ${fact('Email', esc(h.email ?? ''))}${fact('Phone', esc(h.phone ?? ''))}${fact('Came from', esc(h.source))}${fact('Wants to move in', h.desiredMoveIn ? esc(fmtDate(h.desiredMoveIn)) : '')}
-        ${fact('Tour', h.tour ? `${esc(tourKindLabel(h.tour.kind))}, ${esc(fmtWhen(h.tour.at))}` : '')}${fact('Move-in', h.lease ? esc(fmtDate(h.lease.startDate)) : '')}
-        ${b ? fact('Owes', b.owedCents ? `<strong>${esc(money(b.owedCents))}</strong>` : '$0.00') : ''}${showMoney ? fact('Autopay', h.autopay?.on ? 'On' : 'Off') : ''}</dl>`)}
-      ${h.moveIn ? card(`<h3>Move-in checklist</h3><ul class="checklist">${h.moveIn.map((i) => `<li><div class="checkrow"><span class="tick${i.doneAt ? ' on' : ''}">${i.doneAt ? '✓' : ''}</span><span>${esc(i.label)} <span class="dim small">${i.who === 'staff' ? 'office' : 'renter'}</span></span></div></li>`).join('')}</ul>`) : ''}`;
-  } else if (active === 'application' && h.application && h.screening) {
-    const a = h.application, s = h.screening;
-    const words = { approve: ['Meets every rule', 'good'], conditional: ['Meets the rules with a condition', 'warn'], deny: ['Doesn\'t meet the rules', 'bad'] }[s.decision] as [string, 'good' | 'warn' | 'bad'];
-    const details = can(c, 'screening.details');
-    body = card(`<dl class="facts">${fact('People', esc(a.applicants.map((p) => p.name).join(', ')))}${fact('Result', chip(words[0], words[1]))}
-      ${details ? fact('Income', `${esc(money(a.monthlyIncomeCents))} a month`) + fact('Income vs rent', `${s.incomeRatio} times`) + fact('Credit', String(s.creditScore)) + fact('Evictions', s.evictionsInLookback ? `${s.evictionsInLookback} in 5 years` : 'None in 5 years') : fact('Details', '<span class="small muted">Shown only to people who decide applications</span>')}
-      ${fact('Pets', esc(a.pets.length ? a.pets.map((p) => p.kind).join(', ') : 'None'))}${fact('Vehicles', String(a.vehicles))}
-      ${s.final ? fact('Decision', esc({ approve: 'Approved', conditional: 'Approved with a condition', deny: 'Denied' }[s.final.decision]) + ` by ${esc(s.final.by)}`) : ''}</dl>`)
-      + (h.stage === 'applied' && s.needsReview ? `<p class="note">${can(c, 'screening.decide') ? `This one needs your decision. <a href="/leasing/${h.id}">Decide in the full file →</a>` : `Waiting on a ${esc(whoCan('screening.decide'))} to decide.`}</p>` : '');
-  } else if (active === 'lease' && h.lease) {
-    const l = h.lease;
-    body = card(`<dl class="facts">${fact('Dates', `${esc(fmtDate(l.startDate))}${l.endDate ? ` to ${esc(fmtDate(l.endDate))}` : ', month to month'}`)}${fact('Rent', esc(money(l.rentCents)))}${fact('Deposit', esc(money(l.depositCents)))}${fact('Every month, all in', esc(money(fullMonthlyCents(l.rentCents))))}</dl>`)
-      + card(`<h3>Signatures</h3><ul class="checklist">${l.signers.map((s) => `<li><div class="checkrow"><span class="tick${s.signedAt ? ' on' : ''}">${s.signedAt ? '✓' : ''}</span><span>${esc(s.name)}</span><span class="small muted" style="margin-left:auto">${s.signedAt ? `signed ${esc(fmtWhen(s.signedAt))}` : 'waiting'}</span></div></li>`).join('')}</ul>`)
-      + card(`<h3>Documents (${l.packet.length})</h3><ul class="checklist">${l.packet.map((d) => `<li><strong>${esc(d.title)}</strong><div class="small muted">${esc(d.why)}</div></li>`).join('')}</ul>`);
-  } else if (active === 'money') {
-    const b = balance(x, h);
-    const pays = x.ops.payments(h.id);
-    body = card(`<h3>What's open</h3>${b.lines.length ? `<table class="lines">${b.lines.map((l) => `<tr><td>${esc(fmtDate(l.date))} · ${esc(l.description)}</td><td class="num">${esc(money(l.openCents))}</td></tr>`).join('')}${b.paidHereCents ? `<tr><td>Paid here</td><td class="num">-${esc(money(b.paidHereCents))}</td></tr>` : ''}<tr class="total"><td>Balance</td><td class="num">${esc(money(b.owedCents))}</td></tr></table>` : '<p class="muted" style="margin:0">Nothing open.</p>'}`)
-      + card(`<h3>Payments</h3>${pays.length ? `<table class="lines">${pays.slice().reverse().map((p) => `<tr><td>${esc(fmtWhen(p.at))} · ${p.method === 'bank' ? 'Bank' : 'Card'}</td><td class="num">${esc(money(p.amountCents))}</td></tr>`).join('')}</table>` : '<p class="muted" style="margin:0">No payments made here yet.</p>'}`);
-  } else {
-    body = card(timeline(c, h));
-  }
-  const foot = [
-    can(c, 'leasing.view') || can(c, 'money.view') ? `<a class="btn primary" href="/leasing/${h.id}">Open the full file</a>` : '',
-    `<a class="btn secondary" href="/renter/${h.id}">See their view</a>`,
-  ].join('');
-  const [cl, tone] = STAGE_CHIP[h.stage];
-  return drawer({ close: base, eyebrow: info?.property.name ?? 'Household', title: h.name, sub: `${chip(cl, tone)} <span class="muted small">${esc(info?.label.split(', ').slice(1).join(', ').replace(/^unit/, 'Unit') ?? 'No home picked')}</span>`,
-    head: track(h), tabs: tabs(visible.map((v) => ({ label: v.label, href: openHref(base, h.id, v.key), on: v.key === active })), 'small'), body, foot });
-}
 
 /** Renders a queue of to-dos. Rows about a household open its side panel on this page. */
 function queue(c: WebContext, todos: Todo[], base: string, openId: string | undefined, empty: string): string {
@@ -147,7 +65,7 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
   const base = `/?tab=${tab}`;
   const openId = url.searchParams.get('open') ?? undefined;
   const openH = openId ? x.ops.get(openId) : undefined;
-  const panel = openH && seesHousehold(c, openH) && (leasing || money_) ? householdDrawer(c, openH, base, url.searchParams.get('ptab') ?? 'overview') : '';
+  const panel = openH && seesHousehold(c, openH) && (leasing || money_) ? householdDrawer(c, openH, base, url.searchParams.get('ptab'), url.searchParams.get('hf') ?? 'all') : '';
 
   let list = '';
   if (tab === 'needs') list = queue(c, mine, base, openId, 'Nothing needs you right now. Enjoy it.');
@@ -161,12 +79,13 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
   const side = leasing ? `${card(`<div class="eyebrow">Tours coming up</div>${tours.length ? `<ul class="closelist">${tours.map((h) => `<li>${avatar(h.name)}<div style="min-width:0"><a href="${esc(openHref(base, h.id))}"><strong>${esc(h.name)}</strong></a><div class="small muted">${esc(fmtWhen(h.tour!.at))} · ${esc(tourKindLabel(h.tour!.kind))}</div></div></li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No tours booked.</p>'}`)}
     ${card(`<div class="eyebrow">Move-ins coming up</div>${moving.length ? `<ul class="closelist">${moving.map((h) => `<li>${avatar(h.name)}<div style="min-width:0"><a href="${esc(openHref(base, h.id))}"><strong>${esc(h.name)}</strong></a><div class="small muted">${esc(fmtDate(h.lease!.startDate))} · ${esc(unitInfo(x, h.unitId)?.label.replace(', unit', ' ') ?? '')}</div></div></li>`).join('')}</ul>` : '<p class="muted" style="margin:0">None scheduled.</p>'}`)}` : '';
 
+  const brief = morningBrief(c, { mine, tours, moving, owed, fees, repairs, base });
   const first = userOf(c).name.split(' ')[0];
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const n = mine.length + (money_ ? moneyRows.length : 0) + repairs.length;
   const sub = n ? `${n} thing${n > 1 ? 's' : ''} need${n > 1 ? '' : 's'} you today.` : 'Nothing needs you right now.';
-  const body = `<div class="stats">
+  const body = `${brief}<div class="stats">
     ${stat('Occupancy', `${occ}%`, `${rr.length} homes you look after`, can(c, 'reports.view') ? '/reports' : '')}
     ${leasing ? stat('Homes open to rent', String(open.length), open.length ? `next: ${open[0].label.replace(', unit', '')}` : 'all held', '/homes') : ''}
     ${leasing ? stat('Applications to decide', String(decide), decide ? (can(c, 'screening.decide') ? 'waiting on you' : 'waiting on a manager') : 'none waiting', '/leasing') : ''}
@@ -175,6 +94,43 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
   <div style="margin-top:22px">${tabs(tabList.map((t) => ({ label: t.label, href: `/?tab=${t.key}`, on: t.key === tab, count: t.count })))}</div>
   <div class="${side ? 'split' : ''}"><div>${list}</div>${side ? `<div>${side}</div>` : ''}</div>`;
   return { body, panel, title: `${hello}, ${first}`, sub };
+}
+
+/**
+ * A short read of the day, written from the data in plain sentences: what matters most,
+ * what's coming, and where to start. In this demo it's written by rules, not a model,
+ * so it never says anything the data doesn't support.
+ */
+function morningBrief(c: WebContext, d: { mine: Todo[]; tours: Household[]; moving: Household[]; owed: { h: Household; b: { owedCents: number } }[]; fees: unknown[]; repairs: { title: string; tone: string }[]; base: string }): string {
+  const { x } = c;
+  const lines: { weight: number; text: string }[] = [];
+  const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+  const decide = d.mine.filter((t) => /^Decide on/.test(t.title));
+  const hours = (at: string) => Math.max(1, Math.round((Date.parse(x.now()) - Date.parse(at)) / 36e5));
+  if (decide.length) {
+    const h = x.ops.get(decide[0].householdId!)!;
+    lines.push({ weight: 10, text: `${plural(decide.length, 'application')} ${decide.length === 1 ? 'is' : 'are'} waiting on your decision; ${h.name.split(' ')[0]}'s has waited ${plural(hours(h.application!.submittedAt), 'hour')}.` });
+  }
+  const replies = d.mine.filter((t) => /^Reply to/.test(t.title));
+  if (replies.length) lines.push({ weight: 9, text: `${plural(replies.length, 'new lead')} ${replies.length === 1 ? 'hasn\'t' : 'haven\'t'} heard back yet. The sooner they hear back, the more likely they are to book a tour.` });
+  const sign = d.mine.filter((t) => /^Countersign|^Send .* the lease|^Hand .* the keys/.test(t.title));
+  if (sign.length) lines.push({ weight: 8, text: `${plural(sign.length, 'lease step')} ${sign.length === 1 ? 'is' : 'are'} ready for you: ${sign.map((t) => t.title.charAt(0).toLowerCase() + t.title.slice(1)).join('; ')}.` });
+  const bad = d.repairs.filter((r) => r.tone === 'bad');
+  if (d.repairs.length) lines.push({ weight: bad.length ? 9.5 : 6, text: `Maintenance has ${plural(d.repairs.length, 'job')} to watch${bad.length ? `, ${bad.length} of them urgent (${bad[0].title.toLowerCase()})` : ''}.` });
+  const unread = [...unreadFromRenters(x)].filter(([id]) => c.x.ops.get(id) && seesHousehold(c, c.x.ops.get(id)!)).reduce((s, [, n]) => s + n, 0);
+  if (unread && can(c, 'messages')) lines.push({ weight: 7, text: `${plural(unread, 'message')} from renters ${unread === 1 ? 'is' : 'are'} unread.` });
+  const todayTours = d.tours.filter((h) => h.tour!.at.slice(0, 10) === c.today);
+  if (d.tours.length) lines.push({ weight: 5, text: todayTours.length ? `${plural(todayTours.length, 'tour')} today, the first at ${fmtWhen(todayTours[0].tour!.at).split(' at ')[1]}.` : `Next tour: ${d.tours[0].name} on ${fmtWhen(d.tours[0].tour!.at)}.` });
+  const soon = d.moving.filter((h) => h.lease!.startDate <= addDays(c.today, 7));
+  if (soon.length) lines.push({ weight: 6.5, text: `${soon.map((h) => h.name.split(' ')[0]).join(' and ')} ${soon.length === 1 ? 'moves' : 'move'} in within a week.` });
+  if (d.owed.length) lines.push({ weight: 4, text: `${plural(d.owed.length, 'household')} owe ${money(d.owed.reduce((s, r) => s + r.b.owedCents, 0))} in all.` });
+  if (d.fees.length) lines.push({ weight: 7.5, text: `${plural(d.fees.length, 'late fee')} in a connected system ${d.fees.length === 1 ? 'breaks' : 'break'} North Carolina's limit and should be fixed there.` });
+  if (!lines.length) return '';
+  const top = lines.sort((a, b) => b.weight - a.weight).slice(0, 4);
+  const start = d.mine[0];
+  const startHref = start?.householdId ? openHref(d.base, start.householdId) : start?.href;
+  return `<section class="brief"><div class="bhead"><span class="spark" aria-hidden="true">✦</span><span>Today in brief</span><span class="bnote">Written automatically from your data</span></div>
+    <p>${top.map((l) => esc(l.text)).join(' ')}</p>${start ? `<a class="bstart" href="${esc(startHref ?? '/')}">Start with: ${esc(start.title)} →</a>` : ''}</section>`;
 }
 
 export function pipelinePage(c: WebContext, url: URL): { body: string; panel: string } {
@@ -198,16 +154,14 @@ export function pipelinePage(c: WebContext, url: URL): { body: string; panel: st
     ${field('Interested in', select('unitId', unitOpts))}${field('Wants to move in', input('desiredMoveIn', { type: 'date' }))}</div>
     <div class="btnrow">${button('Add lead')}</div>`)}</details>`;
   const openH = openId ? x.ops.get(openId) : undefined;
-  const panel = openH && seesHousehold(c, openH) ? householdDrawer(c, openH, '/leasing', url.searchParams.get('ptab') ?? 'overview') : '';
+  const panel = openH && seesHousehold(c, openH) ? householdDrawer(c, openH, '/leasing', url.searchParams.get('ptab'), url.searchParams.get('hf') ?? 'all') : '';
   return { panel, body: `${can(c, 'leasing.work') ? addLead : ''}<div class="board">${cols}</div>
   <h2>Closed</h2>${table(['Name', 'Home', 'Outcome'], closed.map((h) => [`<a href="${openHref('/leasing', h.id)}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), h.stage === 'denied' ? chip('Denied, notice sent', 'bad') : chip(h.lostReason ?? 'Lost', 'gray')]), { empty: 'Nobody closed out yet.' })}` };
 }
 
-export const STEP_INDEX: Record<Stage, number> = { inquiry: 0, tour_booked: 0, toured: 1, applied: 2, approved: 3, lease_sent: 3, moving_in: 4, resident: 5, denied: 2, lost: 0 };
 
 function timeline(c: WebContext, h: Household): string {
-  const ev = c.x.ops.events(h.id).reverse();
-  return `<ul class="timeline">${ev.map((e) => `<li class="${e.who}"><div class="when">${esc(fmtWhen(e.at))} · ${e.who === 'renter' ? 'Renter' : e.who === 'staff' ? 'Staff' : 'System'}</div><div class="what">${esc(e.text)}</div></li>`).join('')}</ul>`;
+  return historyList(history(c, h));
 }
 
 export function householdPage(c: WebContext, h: Household, back: string): string {
@@ -340,29 +294,48 @@ export function rentPage(c: WebContext): string {
   return `<div class="stats">${stat('Owed now', money(owing.reduce((s, r) => s + r.b.owedCents, 0)), `${owing.length} households`)}${stat('Paid here', money(pays.reduce((s, p) => s + p.amountCents, 0)), `${pays.length} payments`)}${stat('On autopay', `${autopay} of ${residents}`, 'residents')}${stat('Late fee problems', String(fees.length), 'NC rules', '')}</div>
   ${fees.length ? `<h2>Late fees that break North Carolina's rules</h2><p class="muted small">NC G.S. 42-46: no late fee until rent is ${5} days late, and no more than the greater of $15 or 5% of monthly rent. Fix these in the system that charged them.</p>
     ${table(['Resident', 'Home', 'Charged', 'Fee', 'Limit', 'Problem'], fees.map((f) => [esc(f.residents), esc(f.label), esc(fmtDate(f.date)), esc(money(f.feeCents)), esc(money(f.capCents)), `<span style="white-space:normal">${esc(f.problem)}</span>`]), { numeric: [3, 4] })}` : ''}
-  <h2>Who owes</h2>${table(['Household', 'Home', 'Owed', 'Oldest charge', 'Comes from'], owing.map(({ h, b }) => [`<a href="${openHref('/residents', h.id)}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), `<strong>${esc(money(b.owedCents))}</strong>`, esc(b.lines[0] ? `${fmtDate(b.lines[0].date)}, ${b.lines[0].description}` : ''), esc([...new Set(b.lines.map((l) => l.from === 'here' ? APP_NAME : l.from))].join(', '))]), { numeric: [2], empty: 'Nobody owes anything.' })}
+  <h2>Who owes</h2>${bulkWrap(c, '/rent', table([...(can(c, 'messages') ? [''] : []), 'Household', 'Home', 'Owed', 'Oldest charge', 'Comes from'], owing.map(({ h, b }) => [...(can(c, 'messages') ? [pick(h, true)] : []), `<a href="${openHref('/residents', h.id)}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), `<strong>${esc(money(b.owedCents))}</strong>`, esc(b.lines[0] ? `${fmtDate(b.lines[0].date)}, ${b.lines[0].description}` : ''), esc([...new Set(b.lines.map((l) => l.from === 'here' ? APP_NAME : l.from))].join(', '))]), { numeric: [can(c, 'messages') ? 3 : 2], empty: 'Nobody owes anything.' }), ['rent_due', 'general'])}
   <h2>Payments made here</h2>${table(['When', 'Household', 'Amount', 'How', 'Sent back to their system'], pays.slice().reverse().map((p) => {
     const st = p.writeBackId ? outbox.get(p.writeBackId) : undefined;
-    return [esc(fmtWhen(p.at)), esc(byId.get(p.householdId)?.name ?? ''), esc(money(p.amountCents)), esc(p.method === 'bank' ? 'Bank transfer, free' : `Card, ${money(p.feeCents)} fee`), st === 'pending' ? chip('Waiting to send', 'warn') : st === 'done' ? chip('Sent', 'good') : st === 'failed' ? chip('Needs a file export', 'bad') : chip('—', 'gray')];
+    return [esc(fmtWhen(p.at)), esc(byId.get(p.householdId)?.name ?? ''), esc(money(p.amountCents)), esc(p.method === 'bank' ? 'Bank transfer, free' : p.method === 'card' ? `Card, ${money(p.feeCents)} fee` : `${METHOD_LABEL[p.method]} at the office${p.by ? `, ${p.by}` : ''}`), st === 'pending' ? chip('Waiting to send', 'warn') : st === 'done' ? chip('Sent', 'good') : st === 'failed' ? chip('Needs a file export', 'bad') : chip('—', 'gray')];
   }), { numeric: [2], empty: 'No payments yet. Try paying as a resident in the renter app.' })}
   <h2>The rules this follows</h2>${card(`<ul class="small" style="margin:0;padding-left:18px"><li>Rent is due on the 1st. A late fee can start once rent is 5 days late; the most it can be is the greater of $15 or 5% of rent (${money(ncLateFeeCapCents(150000))} on $1,500 rent).</li><li>Bank transfers are free. Cards carry a ${(FEES.cardFeeRate * 100).toFixed(2)}% fee, shown before the renter pays.</li><li>Payments taken here are queued back to the system that owns the lease, so its ledger stays right.</li></ul>`)}`;
 }
 
 
+/** A checkbox for picking a row to act on several at once. */
+const pick = (h: Household, on = false) => `<input type="checkbox" class="pick" name="ids" value="${esc(h.id)}" aria-label="Pick ${esc(h.name)}"${on ? ' checked' : ''}>`;
+
+/** Wraps a table of households so staff can tick several and message them in one go. */
+function bulkWrap(c: WebContext, back: string, inner: string, tpls: string[]): string {
+  if (!can(c, 'messages')) return inner;
+  const opts: [string, string][] = TEMPLATES.filter((t) => tpls.includes(t.key)).map((t) => [t.key, t.label]);
+  return form('bulk', '', back, `${inner}<div class="bulkbar" role="region" aria-label="Act on the ones you picked"><label class="check selall"><input type="checkbox" data-all><span>All</span></label><span class="bcount" data-count>Picked</span>
+    ${select('template', opts)}<label class="sr" for="bulk-body">Or write your own</label><input class="input" id="bulk-body" name="body" placeholder="Or write your own. {first} and {balance} fill in for each person">
+    ${button('Send to everyone picked', 'primary', 'data-busy="Sending"')}</div>`, 'bulkform');
+}
+
 export function residentsPage(c: WebContext, url: URL): { body: string; panel: string } {
   const { x } = c;
   const openId = url.searchParams.get('open') ?? undefined;
   const openH = openId ? x.ops.get(openId) : undefined;
-  const panel = openH && seesHousehold(c, openH) ? householdDrawer(c, openH, '/residents', url.searchParams.get('ptab') ?? 'overview') : '';
+  const panel = openH && seesHousehold(c, openH) ? householdDrawer(c, openH, '/residents', url.searchParams.get('ptab'), url.searchParams.get('hf') ?? 'all') : '';
   const hs = households(c).filter((h) => h.stage === 'resident' || h.stage === 'moving_in');
   const showMoney = can(c, 'money.view');
-  return { panel, body: table(['Household', 'Home', 'From', 'Contact', ...(showMoney ? ['Owes', 'Autopay'] : []), ''], hs.map((h) => {
+  const bulk = can(c, 'messages');
+  const unread = unreadFromRenters(x);
+  const rows = hs.map((h) => {
     const b = balance(x, h);
-    return [`<a href="${openHref('/residents', h.id)}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), h.stage === 'moving_in' ? chip('Moving in', 'teal') : esc(h.source),
+    const n = unread.get(h.id) ?? 0;
+    return [...(bulk ? [pick(h)] : []), `<a class="plink" href="${openHref('/residents', h.id)}">${personCell(h.name, unitInfo(x, h.unitId)?.label ?? '')}</a>${n ? ` <span class="newdot" title="${n} unread">${n}</span>` : ''}`, h.stage === 'moving_in' ? chip('Moving in', 'teal') : esc(h.source),
       `<span class="small">${esc([h.phone, h.email].filter(Boolean).join(' · ') || '—')}</span>`,
       ...(showMoney ? [b.owedCents ? `<strong>${esc(money(b.owedCents))}</strong>` : '<span class="dim">$0.00</span>', h.autopay?.on ? chip('On', 'good') : '<span class="dim">Off</span>'] : []),
       `<a href="/renter/${h.id}">Their portal →</a>`];
-  }), { numeric: showMoney ? [4] : [] }) };
+  });
+  const owing = hs.filter((h) => balance(x, h).owedCents > 0).length;
+  const noAuto = hs.filter((h) => h.stage === 'resident' && !h.autopay?.on).length;
+  const hint = bulk ? `<p class="small muted" style="margin:0 0 10px">Tick people to message several at once.${showMoney ? ` ${owing} owe money and ${noAuto} aren't on autopay.` : ''}</p>` : '';
+  return { panel, body: hint + bulkWrap(c, '/residents', table([...(bulk ? [''] : []), 'Household', 'From', 'Contact', ...(showMoney ? ['Owes', 'Autopay'] : []), ''], rows, { numeric: showMoney ? [bulk ? 4 : 3] : [] }), ['rent_due', 'autopay', 'move_in', 'general']) };
 }
 
 export function unitCount(c: WebContext): number { return c.store.all<Unit>('unit').length; }

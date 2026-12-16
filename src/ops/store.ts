@@ -10,7 +10,7 @@ export class OpsStore {
       CREATE TABLE IF NOT EXISTS households (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, household_id TEXT NOT NULL, at TEXT NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS charges (id INTEGER PRIMARY KEY AUTOINCREMENT, household_id TEXT NOT NULL, date TEXT NOT NULL, amount_cents INTEGER NOT NULL, description TEXT NOT NULL, kind TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS payments (id INTEGER PRIMARY KEY AUTOINCREMENT, household_id TEXT NOT NULL, at TEXT NOT NULL, amount_cents INTEGER NOT NULL, fee_cents INTEGER NOT NULL, method TEXT NOT NULL, status TEXT NOT NULL, write_back_id INTEGER);
+      CREATE TABLE IF NOT EXISTS payments (id INTEGER PRIMARY KEY AUTOINCREMENT, household_id TEXT NOT NULL, at TEXT NOT NULL, amount_cents INTEGER NOT NULL, fee_cents INTEGER NOT NULL, method TEXT NOT NULL, status TEXT NOT NULL, write_back_id INTEGER, by TEXT, note TEXT);
     `);
   }
 
@@ -48,13 +48,13 @@ export class OpsStore {
   }
 
   addPayment(p: Omit<Payment, 'id'>): number {
-    return Number(this.db.prepare('INSERT INTO payments (household_id, at, amount_cents, fee_cents, method, status, write_back_id) VALUES (?,?,?,?,?,?,?)')
-      .run(p.householdId, p.at, p.amountCents, p.feeCents, p.method, p.status, p.writeBackId ?? null).lastInsertRowid);
+    return Number(this.db.prepare('INSERT INTO payments (household_id, at, amount_cents, fee_cents, method, status, write_back_id, by, note) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(p.householdId, p.at, p.amountCents, p.feeCents, p.method, p.status, p.writeBackId ?? null, p.by ?? null, p.note ?? null).lastInsertRowid);
   }
   payments(householdId?: string): Payment[] {
     const rows = (householdId
       ? this.db.prepare('SELECT * FROM payments WHERE household_id = ? ORDER BY at, id').all(householdId)
       : this.db.prepare('SELECT * FROM payments ORDER BY at, id').all()) as Record<string, never>[];
-    return rows.map((r) => ({ id: r.id, householdId: r.household_id, at: r.at, amountCents: r.amount_cents, feeCents: r.fee_cents, method: r.method, status: r.status, writeBackId: r.write_back_id ?? undefined }));
+    return rows.map((r) => ({ id: r.id, householdId: r.household_id, at: r.at, amountCents: r.amount_cents, feeCents: r.fee_cents, method: r.method, status: r.status, writeBackId: r.write_back_id ?? undefined, by: r.by ?? undefined, note: r.note ?? undefined }));
   }
 }

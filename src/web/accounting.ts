@@ -4,9 +4,69 @@
 import type { WebContext } from './context.ts';
 import { can, households, feeIssues, seesPropName, seesProp, propertyOfRecord } from './context.ts';
 import { esc, card, chip, stat, table, tabs, overlay, avatar, APP_NAME } from './ui.ts';
-import { balance, unitInfo, money, fmtDate, fmtWhen } from '../ops/leasing.ts';
+import { balance, unitInfo, money, fmtDate, fmtWhen, METHOD_LABEL } from '../ops/leasing.ts';
 import { rentRoll, delinquency, dataChecks } from '../product/reports.ts';
-import { openHref } from './staff.ts';
+import { openHref } from './panel.ts';
+import { work } from '../ops/maintenance.ts';
+import type { Property, Unit, Lease, LedgerEntry } from '../model.ts';
+
+/** The management fee taken from rent collected. A placeholder until each owner's contract sets it. */
+export const MGMT_FEE_RATE = 0.06;
+
+export interface OwnerStatement { propertyId: string; name: string; month: string; billedCents: number; collectedCents: number; collectedHereCents: number; feeCents: number; repairsCents: number; repairs: { title: string; cents: number }[]; netCents: number; owedCents: number; units: number; occupied: number; estimated: boolean }
+
+/** One statement per property for the month that holds `today`: what was billed, collected, spent and sent on. */
+export function ownerStatements(c: WebContext): OwnerStatement[] {
+  const { x, store } = c;
+  const month = c.today.slice(0, 7);
+  const props = store.all<Property>('property').filter((p) => seesProp(c, p.id));
+  const units = store.all<Unit>('unit');
+  const leases = new Map(store.all<Lease>('lease').map((l) => [l.id, l]));
+  const allLedger = store.all<LedgerEntry>('ledger_entry');
+  const ledger = allLedger.filter((e) => e.date.slice(0, 7) === month);
+  const rr = rentRoll(store);
+  const dq = delinquency(store, c.today);
+  const pays = x.ops.payments().filter((p) => p.at.slice(0, 7) === month);
+  const wos = work(x).all();
+  return props.map((p) => {
+    const mine = units.filter((u) => u.propertyId === p.id);
+    const rows = rr.filter((r) => r.property === p.name);
+    const occ = rows.filter((r) => r.status.startsWith('occupied'));
+    const billedCents = occ.reduce((s, r) => s + r.rentCents, 0);
+    const ofProp = (e: LedgerEntry) => leases.get(e.leaseId)?.propertyId === p.id;
+    // Some systems only send what is still owed, not the payments themselves. Then we
+    // estimate collections as rent billed minus this month's charges still unpaid, and say so.
+    const estimated = !allLedger.some((e) => e.kind === 'payment' && ofProp(e));
+    const unpaid = ledger.filter((e) => e.kind === 'charge' && ofProp(e)).reduce((s, e) => s + Math.max(0, e.amountCents - (e.paidCents ?? 0)), 0);
+    const synced = estimated ? Math.max(0, billedCents - unpaid) : ledger.filter((e) => e.kind === 'payment' && ofProp(e)).reduce((s, e) => s + Math.abs(e.amountCents), 0);
+    const here = pays.filter((pay) => { const h = x.ops.get(pay.householdId); return !!h && unitInfo(x, h.unitId)?.property.id === p.id; }).reduce((s, pay) => s + pay.amountCents, 0);
+    const collectedCents = synced + here;
+    const fixed = wos.filter((w) => w.propertyId === p.id && w.invoiceCents && (w.doneAt ?? w.closedAt ?? w.createdAt).slice(0, 7) === month);
+    const repairs = fixed.map((w) => ({ title: w.title, cents: w.invoiceCents! }));
+    const repairsCents = repairs.reduce((s, r) => s + r.cents, 0);
+    const feeCents = Math.round(collectedCents * MGMT_FEE_RATE);
+    const owedCents = dq.filter((d) => d.property === p.name).reduce((s, d) => s + d.owedCents, 0);
+    return { propertyId: p.id, name: p.name, month, billedCents, collectedCents, collectedHereCents: here, feeCents, repairsCents, repairs, netCents: collectedCents - feeCents - repairsCents, owedCents, units: mine.length, occupied: occ.length, estimated };
+  });
+}
+
+const monthName = (m: string) => new Date(`${m}-01T12:00:00Z`).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+function statementCard(s: OwnerStatement): string {
+  const line = (label: string, cents: number, cls = '') => `<div class="sline${cls ? ' ' + cls : ''}"><span>${esc(label)}</span><span class="num">${esc(money(cents))}</span></div>`;
+  return `<article class="statement" id="st-${esc(s.propertyId)}">
+    <header><div><div class="eyebrow">Owner statement · ${esc(monthName(s.month))}</div><h3>${esc(s.name)}</h3><div class="small muted">${s.occupied} of ${s.units} homes rented</div></div><div class="snet"><div class="statlabel">Due to owner</div><div class="statvalue">${esc(money(s.netCents))}</div></div></header>
+    ${line('Rent billed', s.billedCents)}
+    ${line(`Rent collected${s.estimated ? ', estimated' : ''}${s.collectedHereCents ? ` (${money(s.collectedHereCents)} taken in ${APP_NAME})` : ''}`, s.collectedCents)}
+    ${line(`Management fee (${Math.round(MGMT_FEE_RATE * 1000) / 10}%)`, -s.feeCents, 'minus')}
+    ${line(`Repairs${s.repairs.length ? ` (${s.repairs.length})` : ''}`, -s.repairsCents, 'minus')}
+    ${s.repairs.length ? `<ul class="srepairs">${s.repairs.map((r) => `<li><span>${esc(r.title)}</span><span class="num">${esc(money(r.cents))}</span></li>`).join('')}</ul>` : ''}
+    ${line('Net to owner', s.netCents, 'total')}
+    ${s.estimated ? `<p class="small muted" style="margin:10px 0 0">This property's system only sends what is still owed, so collections are rent billed minus this month's unpaid charges. Connect its payments for exact figures.</p>` : ''}
+    ${s.owedCents ? `<p class="small muted" style="margin:10px 0 0">Residents still owe ${esc(money(s.owedCents))} here. It shows up once it's paid.</p>` : ''}
+  </article>`;
+}
+
 
 export const ACCOUNTING_TABS = ['overview', 'receivables', 'payments', 'fees', 'ledgers', 'deposits', 'close'] as const;
 
@@ -37,7 +97,7 @@ export function accountingPage(c: WebContext, url: URL): { body: string; tabs: s
     { key: 'fees', label: 'Late fees', count: fees.length },
     { key: 'ledgers', label: 'Resident ledgers' },
     { key: 'deposits', label: 'Deposits' },
-    ...(books ? [{ key: 'close', label: 'Month-end close' }] : []),
+    ...(books ? [{ key: 'owners', label: 'Owner statements' }, { key: 'close', label: 'Month-end close' }] : []),
   ];
   const want = url.searchParams.get('tab') ?? 'overview';
   const tab = list.some((l) => l.key === want) ? want : 'overview';
@@ -54,7 +114,7 @@ export function accountingPage(c: WebContext, url: URL): { body: string; tabs: s
     { label: 'No serious data problems in the connected systems', done: !problems.some((p) => p.severity === 'high'), note: `${problems.filter((p) => p.severity === 'high').length} serious, ${problems.length} in all` },
     { label: 'Deposits recorded for every new lease', done: deposits.every((h) => (h.lease?.depositCents ?? 0) > 0), note: `${deposits.length} leases started here` },
     { label: 'Bank accounts matched to the books', done: false, note: 'Needs a bank connection (not built yet)' },
-    { label: 'Owner statements sent', done: false, note: 'Coming in a later round' },
+    { label: 'Owner statements ready', done: books, note: books ? 'Ready to print on the Owner statements tab. Emailing them comes later' : 'Needs the accounting permission' },
   ];
   const closeDone = steps.filter((s) => s.done).length;
   const closeCard = card(`<div class="eyebrow">Month-end close</div><div style="display:flex;justify-content:space-between;align-items:baseline"><strong style="font-size:20px">${closeDone} of ${steps.length} done</strong>${books ? '<a href="/accounting?tab=close">See the steps →</a>' : ''}</div><div class="meter"><span style="width:${pct(closeDone, steps.length)}%"></span></div>`);
@@ -86,7 +146,7 @@ export function accountingPage(c: WebContext, url: URL): { body: string; tabs: s
   } else if (tab === 'payments') {
     body = table(['When', 'Household', 'Amount', 'Card fee', 'How', 'Sent back to their system'], pays.slice().reverse().map((p) => {
       const st = p.writeBackId ? outbox.get(p.writeBackId) : undefined;
-      return [esc(fmtWhen(p.at)), `<a href="${openHref('/residents', p.householdId)}">${esc(byId.get(p.householdId)?.name ?? '')}</a>`, `<strong>${esc(money(p.amountCents))}</strong>`, p.feeCents ? esc(money(p.feeCents)) : '<span class="dim">–</span>', esc(p.method === 'bank' ? 'Bank transfer' : 'Card'),
+      return [esc(fmtWhen(p.at)), `<a href="${openHref('/residents', p.householdId)}">${esc(byId.get(p.householdId)?.name ?? '')}</a>`, `<strong>${esc(money(p.amountCents))}</strong>`, p.feeCents ? esc(money(p.feeCents)) : '<span class="dim">–</span>', esc(METHOD_LABEL[p.method]),
         st === 'pending' ? chip('Waiting to send', 'warn') : st === 'done' ? chip('Sent', 'good') : st === 'failed' ? chip('Needs a file export', 'bad') : chip('Not needed', 'gray')];
     }), { numeric: [2, 3], foot: ['<strong>Total</strong>', '', `<strong>${esc(money(paid))}</strong>`, esc(money(pays.reduce((s, p) => s + p.feeCents, 0))), '', ''], empty: 'No payments yet. Try paying as a resident in the renter app.' });
   } else if (tab === 'fees') {
@@ -107,6 +167,11 @@ export function accountingPage(c: WebContext, url: URL): { body: string; tabs: s
     body = `<div class="stats">${stat('Deposits on leases started here', money(total), `${deposits.length} leases`)}</div>
       <p class="muted">Deposits on leases signed in ${APP_NAME}. Deposits on older leases live in the system that owns them and show here once that system's deposit report is connected.</p>` +
       table(['Household', 'Home', 'Move-in', 'Deposit', 'NC limit'], deposits.map((h) => [`<a href="${openHref('/residents', h.id)}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), esc(fmtDate(h.lease!.startDate)), esc(money(h.lease!.depositCents)), esc(money(h.lease!.depositCapCents))]), { numeric: [3, 4], empty: 'No leases started here yet.' });
+  } else if (tab === 'owners') {
+    const sts = ownerStatements(c);
+    const net = sts.reduce((t, s) => t + s.netCents, 0);
+    body = `<div class="printbar"><p class="muted" style="margin:0">${sts.length} statement${sts.length === 1 ? '' : 's'} for ${esc(monthName(c.today.slice(0, 7)))} so far, ${esc(money(net))} to owners in all. The fee rate is a placeholder until each owner's contract sets it.</p><button type="button" class="btn secondary" data-print>Print or save as PDF</button></div>
+    <div class="statements">${sts.map(statementCard).join('') || '<p class="muted">No properties you can see.</p>'}</div>`;
   } else if (tab === 'close') {
     body = `<div class="split"><div>${card(`<ul class="closelist">${steps.map((s) => `<li><span class="tick${s.done ? ' on' : ''}">${s.done ? '✓' : ''}</span><div><strong>${esc(s.label)}</strong><div class="small muted">${esc(s.note)}</div></div></li>`).join('')}</ul>`)}</div><div>${closeCard}<p class="note">The first four steps are checked live against your data. The last two need connections that come in later rounds.</p></div></div>`;
   }

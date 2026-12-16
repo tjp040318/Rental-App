@@ -18,18 +18,18 @@ test('Today opens a renter\'s file in a side panel, with its own tabs', () => {
   const today = page('avery', '/');
   assert.ok(today.html.includes(`/?tab=needs&amp;open=${maya}`) || today.html.includes(`/?tab=needs&open=${maya}`), 'rows open the panel on Today');
   const open = page('avery', `/?tab=needs&open=${maya}`);
-  assert.ok(open.html.includes('class="drawer"') && open.html.includes('Maya Thompson'));
+  assert.ok(open.html.includes('class="drawer') && open.html.includes('Maya Thompson'));
   assert.ok(open.html.includes('Open the full file'));
   const act = page('avery', `/?tab=needs&open=${maya}&ptab=activity`);
-  assert.ok(act.html.includes('class="timeline"'), 'the Activity tab shows the history');
+  assert.ok(act.html.includes('class="history"'), 'the Activity tab shows the history');
 });
 
 test('the side panel hides what a role can\'t see', () => {
   const dana = idOf('Dana Wright'); // Pine Hollow, not Kim's
-  assert.ok(!page('kim', `/?open=${dana}`).html.includes('class="drawer"'));
+  assert.ok(!page('kim', `/?open=${dana}`).html.includes('class="drawer'));
   const ben = idOf('Ben Carter');
   const app = page('kim', `/leasing?open=${ben}&ptab=application`).html;
-  assert.ok(app.includes('class="drawer"') && !app.includes('<dt>Credit</dt>'), 'a leasing agent sees no credit score in the panel');
+  assert.ok(app.includes('class="drawer') && !app.includes('<dt>Credit</dt>'), 'a leasing agent sees no credit score in the panel');
   assert.ok(page('dev', `/leasing?open=${ben}&ptab=application`).html.includes('<dt>Credit</dt>'), 'a manager does');
 });
 

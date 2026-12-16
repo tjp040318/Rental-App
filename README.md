@@ -39,19 +39,28 @@ a glance (key numbers and what needs you), tabs, a side panel with one person's 
 file, and pop-ups for the deepest detail. Press Command K (Control K on Windows) on
 any page to search people, homes and repair jobs. Escape closes whatever is open.
 
-- **Today:** a greeting, the key numbers, then tabs: Needs you, Waiting on renters,
-  Maintenance and Money. Click a person to open their file in a side panel (Overview,
-  Application, Lease, Money, Activity) and take the next step right there.
+- **Today:** a short brief at the top (what matters most today and where to start,
+  written by rules from your data, not by an AI), the key numbers, then tabs: Needs you,
+  Waiting on renters, Maintenance and Money. Click a person to open their file in a side
+  panel (Overview, Application, Lease, Money, Messages, History). Every step can be done
+  right there: reply, book or move a tour, approve or deny with the numbers in front of
+  you, send the lease, remind signers, countersign, hand over keys, record a check,
+  post a charge or credit.
+- **Messages:** one inbox for every renter and resident, with unread counts, templates
+  (rent reminder, autopay, lease signing, move-in) and a choice of text, email or app.
 - **Leasing:** every renter from first question to move-in, as a board. Click a card
   for the side panel; "Open the full file" has every form.
-- **Residents** (with Rent and balances), **Homes**.
+- **Residents** (with Rent and balances), **Homes**. Tick people on Residents or on
+  Rent's "Who owes" list to message them all at once; each message fills in the person's
+  name and balance, and people a template doesn't fit are skipped.
 - **Maintenance:** the work order board. New requests, emergencies, vendors who
   haven't accepted, invoices over the limit and late jobs come first.
 - **Accounting:** rent each month, who owes and for how long, payments taken here and
   whether they went back to their system, late fees that break NC rules, every
   resident's ledger (opens in a pop-up), deposits, and a month-end close checklist
-  that checks your data live. Bank, bills and owner statements are marked as not
-  connected yet.
+  that checks your data live, and owner statements per property (rent billed and
+  collected, the management fee, repairs, net to the owner) that print or save as PDF.
+  Bank and bills are marked as not connected yet.
 - **Reports:** overview, rent roll, who owes, leases ending, data problems.
 - **Setup:** connections (and changes waiting to go back to them) and users and roles.
 
@@ -67,11 +76,17 @@ Pick a person to see their phone view. A dark card on top shows where they are o
 path (tour, apply, decision, sign, move in, pay rent) and the one next step comes
 right under it. Everything else (costs, lease, documents, balance, autopay, history)
 is a row that opens a sheet from the bottom. Residents get a menu bar at the bottom:
-Home, Pay, Repairs, Lease. Book a tour, apply, sign the lease, finish
+Home, Pay, Repairs, Messages. Book a tour, apply, sign the lease, finish
 move-in steps, pay rent, set up autopay, report a repair and confirm it's fixed. Every step works and shows up on the staff
 side right away. Changes last until you stop the app.
 
 Payments, screening reports and messages are simulated: nothing is charged or sent.
+
+## Put it online
+
+See [docs/DEPLOY.md](docs/DEPLOY.md). Short version: it runs anywhere that runs Docker
+or Node 22, and it won't start on a public address without `DEMO_PASSWORD` set.
+`npm start` is the same as `npm run web`.
 
 ## Layout
 
@@ -121,7 +136,11 @@ in `capabilities.write`. Register it in `src/registry.ts` and add tests against 
   orders already in a connected system aren't read in yet, only ones made here.
 - Repair photos and invoice files aren't stored yet; the forms say where they go.
 - Every sync is a full pull. Change tracking is by content hash. Incremental pulls come later.
-- The web app runs on sample data and keeps changes in memory; it isn't wired to a real config yet.
+- The web app runs on sample data and keeps changes in memory, so an online copy resets
+  every time it restarts. It isn't wired to a real config yet.
+- The morning brief is written by rules, not an AI model. The owner statement fee is a
+  flat 6% placeholder, and where a system only sends what's still owed, collections are
+  estimated (and labeled as estimated).
 - Payments, screening, e-signature and messages are simulated. Real ones need partners
   (a payment processor, a screening company, an e-signature service), each with its own account.
 - The North Carolina rules in `src/ops/rules.ts` come from the statutes but need a

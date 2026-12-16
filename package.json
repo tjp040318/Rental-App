@@ -8,6 +8,7 @@
     "node": ">=22.5"
   },
   "scripts": {
+    "start": "node --no-warnings --experimental-strip-types src/web.ts",
     "web": "node --no-warnings --experimental-strip-types src/web.ts",
     "demo": "node --no-warnings --experimental-strip-types src/demo.ts",
     "cli": "node --no-warnings --experimental-strip-types src/cli.ts",

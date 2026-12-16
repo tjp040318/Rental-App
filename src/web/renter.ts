@@ -2,12 +2,13 @@
 // one thing to do next. Built for a phone.
 import type { WebContext } from './context.ts';
 import { esc, card, chip, form, button, field, input, select, overlay, icon } from './ui.ts';
-import { availability, balance, unitInfo, money, fmtDate, fmtWhen, tourKindLabel } from '../ops/leasing.ts';
+import { availability, balance, unitInfo, money, fmtDate, fmtWhen, tourKindLabel, METHOD_LABEL } from '../ops/leasing.ts';
 import { RENTER_STEPS } from '../ops/types.ts';
 import type { Household } from '../ops/types.ts';
 import { CRITERIA_TEXT, FEES, cardFeeCents, fullMonthlyCents, proratedRentCents, addDays } from '../ops/rules.ts';
-import { STEP_INDEX } from './staff.ts';
+import { STEP_INDEX } from './panel.ts';
 import { repairsCard } from './work.ts';
+import { unreadForRenter } from './messages.ts';
 
 export function pickerPage(c: WebContext): string {
   const hs = c.x.ops.all();
@@ -157,7 +158,7 @@ export function renterHome(c: WebContext, h: Household): string {
       more.push({ id: 'autopay', icon: 'today', title: 'Autopay', sub: h.autopay?.on ? `Pays rent on the 1st by ${h.autopay.method === 'bank' ? 'bank transfer' : 'card'}` : 'Off. Turn it on and never think about rent', value: h.autopay?.on ? 'On' : 'Off', body: `${h.autopay?.on ? `<p class="muted" style="margin-top:0">On: pays your rent on the 1st by ${h.autopay.method === 'bank' ? 'bank transfer (free)' : 'card'}.</p>${form('autopay', h.id, here, `<input type="hidden" name="on" value="no">${button('Turn off', 'secondary')}`)}` :
         `<p class="muted" style="margin-top:0">Pays your rent on the 1st. You'll get a reminder 3 days before.</p>${form('autopay', h.id, here, `<input type="hidden" name="on" value="yes">${radios('method', [['bank', 'Bank transfer: free'], ['card', `Card: ${(FEES.cardFeeRate * 100).toFixed(2)}% fee each month`]], 'bank')}${button('Turn on autopay')}`)}`}` });
       const pays = x.ops.payments(h.id);
-      more.push({ id: 'payments', icon: 'accounting', title: 'Payment history', sub: pays.length ? `${pays.length} payment${pays.length > 1 ? 's' : ''} made here` : 'Payments you make here show up here', body: pays.length ? `<table class="lines">${pays.slice().reverse().map((p) => `<tr><td>${esc(fmtWhen(p.at))} · ${p.method === 'bank' ? 'Bank' : 'Card'}${p.status === 'processing' ? ' <span class="chip gray">Processing</span>' : ''}</td><td class="num">${money(p.amountCents + p.feeCents)}</td></tr>`).join('')}</table>` : '<p class="muted">No payments yet.</p>' });
+      more.push({ id: 'payments', icon: 'accounting', title: 'Payment history', sub: pays.length ? `${pays.length} payment${pays.length > 1 ? 's' : ''} made here` : 'Payments you make here show up here', body: pays.length ? `<table class="lines">${pays.slice().reverse().map((p) => `<tr><td>${esc(fmtWhen(p.at))} · ${esc(METHOD_LABEL[p.method])}${p.status === 'processing' ? ' <span class="chip gray">Processing</span>' : ''}</td><td class="num">${money(p.amountCents + p.feeCents)}</td></tr>`).join('')}</table>` : '<p class="muted">No payments yet.</p>' });
       if (h.lease) more.push(leaseSheet(h, info?.label ?? ''), docsSheet(h));
       parts.push(repairsCard(c, h));
       break;
@@ -168,11 +169,15 @@ export function renterHome(c: WebContext, h: Household): string {
   if (info && !['resident', 'lost'].includes(h.stage)) more.push({ id: 'home', icon: 'homes', title: 'Your home', sub: info.label, value: `${money(fullMonthlyCents(h.lease?.rentCents ?? info.rentCents))}/mo`, body: `<table class="lines"><tr><td>Home</td><td class="num">${esc(info.label)}</td></tr><tr><td>Rent</td><td class="num">${money(h.lease?.rentCents ?? info.rentCents)}</td></tr>${FEES.monthly.map((f) => `<tr><td>${esc(f.label)}</td><td class="num">${money(f.cents)}</td></tr>`).join('')}<tr class="total"><td>Every month, all in</td><td class="num">${money(fullMonthlyCents(h.lease?.rentCents ?? info.rentCents))}</td></tr></table><p class="small muted">The price you see is the price you pay. No fees show up later.</p>` });
   if (['inquiry', 'tour_booked', 'toured', 'applied', 'denied'].includes(h.stage)) more.push({ id: 'rules', icon: 'doc', title: 'How we decide', sub: 'The same written rules for everyone', body: `<ul class="small">${CRITERIA_TEXT.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` });
   more.push({ id: 'timeline', icon: 'today', title: 'Everything so far', sub: 'Your history with us, newest first', body: `<ul class="timeline">${x.ops.events(h.id).filter((e) => e.who !== 'staff').reverse().map((e) => `<li class="${e.who}"><div class="when">${esc(fmtWhen(e.at))}</div><div class="what">${esc(e.text)}</div></li>`).join('')}</ul>` });
-  const rows = more.map((m) => `<a class="row" href="#s-${m.id}"><span class="rico">${icon(m.icon, 18)}</span><div style="min-width:0"><div class="t">${esc(m.title)}</div><div class="d">${esc(m.sub)}</div></div>${m.value ? `<span class="v">${esc(m.value)}</span>` : ''}${icon('chevron', 16)}</a>`).join('');
-  return `${parts.join('')}<h2>${h.stage === 'resident' ? 'Your home' : 'Everything about your move'}</h2><div class="rows">${rows}</div>${more.map((m) => overlay(`s-${m.id}`, m.title, m.body, 'sheet')).join('')}`;
+  if (h.stage !== 'lost') {
+    const n = unreadForRenter(c, h);
+    more.unshift({ id: 'messages', icon: 'messages', title: 'Messages', sub: n ? `${n} new from the leasing office` : 'Ask the leasing office anything', value: n ? `${n} new` : undefined, body: '', href: `/renter/${h.id}/messages` });
+  }
+  const rows = more.map((m) => `<a class="row" href="${m.href ?? `#s-${m.id}`}"><span class="rico">${icon(m.icon, 18)}</span><div style="min-width:0"><div class="t">${esc(m.title)}</div><div class="d">${esc(m.sub)}</div></div>${m.value ? `<span class="v">${esc(m.value)}</span>` : ''}${icon('chevron', 16)}</a>`).join('');
+  return `${parts.join('')}<h2>${h.stage === 'resident' ? 'Your home' : 'Everything about your move'}</h2><div class="rows">${rows}</div>${more.filter((m) => !m.href).map((m) => overlay(`s-${m.id}`, m.title, m.body, 'sheet')).join('')}`;
 }
 
-interface More { id: string; icon: string; title: string; sub: string; value?: string; body: string }
+interface More { id: string; icon: string; title: string; sub: string; value?: string; body: string ; href?: string }
 
 /** The hero card: who you are, which home, and how far along you are. */
 function hero(h: Household, first: string, where: string | undefined): string {
@@ -198,10 +203,10 @@ function docsSheet(h: Household): More {
 }
 
 /** The bottom bar on a resident's phone: home, pay, repairs and lease, one tap each. */
-export function residentBar(h: Household, on: 'home' | 'repairs'): string {
+export function residentBar(h: Household, on: 'home' | 'repairs' | 'messages', unread = 0): string {
   if (h.stage !== 'resident') return '';
-  const a = (href: string, ico: string, label: string, active = false) => `<a href="${href}"${active ? ' class="on" aria-current="page"' : ''}>${icon(ico, 20)}<span>${label}</span></a>`;
-  return `<nav class="tabbar" aria-label="Resident menu">${a(`/renter/${h.id}`, 'homes', 'Home', on === 'home')}${a(`/renter/${h.id}#s-balance`, 'pay', 'Pay')}${a(`/renter/${h.id}/repairs/new`, 'work', 'Repairs', on === 'repairs')}${a(`/renter/${h.id}#s-lease`, 'doc', 'Lease')}</nav>`;
+  const a = (href: string, ico: string, label: string, active = false, dot = 0) => `<a href="${href}"${active ? ' class="on" aria-current="page"' : ''}>${icon(ico, 20)}<span>${label}</span>${dot ? `<i class="dot" aria-label="${dot} new">${dot}</i>` : ''}</a>`;
+  return `<nav class="tabbar" aria-label="Resident menu">${a(`/renter/${h.id}`, 'homes', 'Home', on === 'home')}${a(`/renter/${h.id}#s-balance`, 'pay', 'Pay')}${a(`/renter/${h.id}/repairs/new`, 'work', 'Repairs', on === 'repairs')}${a(`/renter/${h.id}/messages`, 'messages', 'Messages', on === 'messages', unread)}</nav>`;
 }
 
 function payBox(h: Household, owed: number, back: string): string {

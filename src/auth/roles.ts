@@ -19,6 +19,7 @@ export type Perm =
   | 'money.edit'          // post charges and credits, fix late fees, refunds (next rounds)
   | 'deposits.return'     // approve move-out deductions and deposit refunds (next rounds)
   | 'accounting'          // ledger, trust account, owner statements, vendor bills (next rounds)
+  | 'messages'            // message renters and residents, one at a time or in bulk
   | 'reports.view'        // rent roll, who owes, leases ending, data problems
   | 'maintenance.all'     // every work order: assign, schedule, approve vendor costs
   | 'maintenance.request' // log a repair request for a resident (a call or a walk-in) and see its status
@@ -40,6 +41,7 @@ export const PERM_LABEL: Record<Perm, string> = {
   'money.edit': 'Post charges and credits, fix late fees',
   'deposits.return': 'Approve deposit deductions and refunds',
   'accounting': 'Ledger, trust account, owner statements, vendor bills',
+  'messages': 'Message renters and residents',
   'reports.view': 'See reports',
   'maintenance.all': 'See and assign every work order, approve vendor costs',
   'maintenance.request': 'Log repair requests for residents and see their status',
@@ -65,13 +67,13 @@ export const ROLES: Role[] = [
     why: 'Oversees several properties and their managers; approves exceptions.' },
   { id: 'property_manager', label: 'Property manager', portal: 'company', home: '/',
     perms: ['leasing.view', 'leasing.work', 'screening.details', 'screening.decide', 'lease.send', 'lease.countersign', 'keys', 'residents.view',
-      'money.view', 'money.edit', 'deposits.return', 'reports.view', 'maintenance.all', 'maintenance.request'],
+      'money.view', 'money.edit', 'deposits.return', 'messages', 'reports.view', 'maintenance.all', 'maintenance.request'],
     why: 'Runs one or two properties day to day; decides applications and signs leases.' },
   { id: 'leasing_agent', label: 'Leasing agent', portal: 'company', home: '/',
-    perms: ['leasing.view', 'leasing.work', 'lease.send', 'keys', 'residents.view', 'maintenance.request'],
+    perms: ['leasing.view', 'leasing.work', 'lease.send', 'keys', 'residents.view', 'messages', 'maintenance.request'],
     why: 'Works leads, tours and move-ins. Sees the screening result but not credit or income details, and a manager makes the decision.' },
   { id: 'accountant', label: 'Accountant', portal: 'company', home: '/accounting',
-    perms: ['residents.view', 'money.view', 'money.edit', 'deposits.return', 'accounting', 'reports.view'],
+    perms: ['residents.view', 'money.view', 'money.edit', 'deposits.return', 'messages', 'accounting', 'reports.view'],
     why: 'Handles money and books across every property; no leasing or screening.' },
   { id: 'maintenance_supervisor', label: 'Maintenance supervisor', portal: 'maintenance', home: '/work',
     perms: ['maintenance.all'],
@@ -118,6 +120,7 @@ export const ACTION_PERM: Record<string, Perm> = {
   add_lead: 'leasing.work', reply: 'leasing.work', book_tour: 'leasing.work', tour_done: 'leasing.work', no_show: 'leasing.work',
   remind: 'leasing.work', lost: 'leasing.work', item: 'leasing.work',
   decide: 'screening.decide', send_lease: 'lease.send', countersign: 'lease.countersign', keys: 'keys',
+  record_payment: 'money.edit', adjust: 'money.edit', message: 'messages', bulk: 'messages', start_convo: 'messages',
 };
 
 /** Who in the demo could do it instead, for a plain "ask Dev" message. */

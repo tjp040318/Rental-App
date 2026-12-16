@@ -96,6 +96,6 @@ export interface Household {
   lostReason?: string;
 }
 
-export interface Charge { id: number; householdId: string; date: string; amountCents: number; description: string; kind: 'rent' | 'deposit' | 'fee' }
-export interface Payment { id: number; householdId: string; at: string; amountCents: number; feeCents: number; method: 'bank' | 'card'; status: 'paid' | 'processing'; writeBackId?: number }
+export interface Charge { id: number; householdId: string; date: string; amountCents: number; description: string; kind: 'rent' | 'deposit' | 'fee' | 'credit' }
+export interface Payment { id: number; householdId: string; at: string; amountCents: number; feeCents: number; method: 'bank' | 'card' | 'check' | 'money_order'; status: 'paid' | 'processing'; writeBackId?: number; by?: string; note?: string }
 export interface Event { id: number; householdId: string; at: string; who: 'renter' | 'staff' | 'system'; text: string }

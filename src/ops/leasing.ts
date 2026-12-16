@@ -5,7 +5,7 @@
 import type { Store } from '../store.ts';
 import type { Lease, LedgerEntry, Property, Resident, Unit } from '../model.ts';
 import { OpsStore } from './store.ts';
-import type { Application, ChecklistItem, Household, Applicant, Stage } from './types.ts';
+import type { Application, ChecklistItem, Household, Applicant, Stage, Payment } from './types.ts';
 import {
   FEES, screen, simulatedReport, adverseActionNotice, ncDepositCapCents, ncLateFeeCapCents, NC_LATE_FEE_GRACE_DAYS,
   proratedRentCents, addMonths, addDays, leasePacket, cardFeeCents, fullMonthlyCents,
@@ -381,6 +381,35 @@ export function setAutopay(x: Ops, id: string, on: boolean, method: 'bank' | 'ca
   const h = load(x, id);
   h.autopay = { on, method };
   return put(x, h, 'renter', on ? `Turned on autopay by ${method === 'bank' ? 'bank transfer' : 'card'}, on the 1st of each month` : 'Turned off autopay');
+}
+
+export const METHOD_LABEL: Record<Payment['method'], string> = { bank: 'Bank transfer', card: 'Card', check: 'Check', money_order: 'Money order' };
+
+/** A payment taken at the office (a check or money order). Queued back to the system that owns the lease, like any other. */
+export function recordPayment(x: Ops, id: string, amountCents: number, method: 'check' | 'money_order', by: string, note = ''): Household {
+  const h = load(x, id);
+  if (!(amountCents > 0)) fail('Enter the amount received.');
+  if (amountCents > 5_000_000) fail('That amount looks too large. Check it and try again.');
+  let writeBackId: number | undefined;
+  const target = h.syncedLeaseId ? x.store.get<Lease>(h.syncedLeaseId) : undefined;
+  if (target) writeBackId = x.store.enqueueWrite(target.source.connectorId, { op: 'post_payment', target: { leaseId: target.id, leaseExternalId: target.source.externalId }, payload: { amountCents, method, date: x.today } }, x.now());
+  else if (h.unitId) {
+    const info = unitInfo(x, h.unitId)!;
+    writeBackId = x.store.enqueueWrite(info.connectorId, { op: 'post_payment', target: { unitId: info.unit.id, householdId: h.id }, payload: { amountCents, method, date: x.today } }, x.now());
+  }
+  x.ops.addPayment({ householdId: h.id, at: x.now(), amountCents, feeCents: 0, method, status: 'paid', writeBackId, by, note: note.trim() || undefined });
+  const funds = h.moveIn?.find((i) => i.key === 'funds');
+  if (funds && !funds.doneAt && balance(x, h).owedCents === 0) { funds.doneAt = x.now(); funds.detail = `${money(amountCents)} by ${METHOD_LABEL[method].toLowerCase()} at the office`; }
+  return put(x, h, 'staff', `${by} recorded a ${METHOD_LABEL[method].toLowerCase()} for ${money(amountCents)}${note.trim() ? ` (${note.trim()})` : ''}`);
+}
+
+/** A one-off charge (like a lockout fee) or a credit (like a concession), with the reason kept on file. */
+export function postAdjustment(x: Ops, id: string, kind: 'charge' | 'credit', amountCents: number, description: string, by: string): Household {
+  const h = load(x, id);
+  if (!(amountCents > 0)) fail('Enter an amount.');
+  if (!description.trim()) fail(kind === 'charge' ? 'Say what the charge is for.' : 'Say why you\'re giving the credit.');
+  x.ops.addCharge({ householdId: h.id, date: x.today, amountCents: kind === 'credit' ? -amountCents : amountCents, description: `${kind === 'credit' ? 'Credit' : 'Charge'}: ${description.trim()}`, kind: kind === 'credit' ? 'credit' : 'fee' });
+  return put(x, h, 'staff', `${by} posted a ${kind} of ${money(amountCents)}: ${description.trim()}`);
 }
 
 /** Late fees in the synced ledgers that are over North Carolina's cap, or charged too early. */

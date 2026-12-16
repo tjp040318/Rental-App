@@ -70,7 +70,7 @@ test('mistakes come back as a plain message on the same page', async () => {
   assert.equal(to.pathname, `/renter/${id}`);
   assert.match(to.searchParams.get('err') ?? '', /Type your full name/);
   const page = await get(to.pathname + to.search);
-  assert.ok(page.html.includes('class="flash bad"'));
+  assert.ok(page.html.includes('class="flash toast bad"') && page.html.includes('role="alert"'), 'errors show as a toast that stays');
 });
 
 test('signing, countersigning, paying and keys work through the pages', async () => {

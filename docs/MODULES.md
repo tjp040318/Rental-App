@@ -122,8 +122,8 @@ come later.
 | 2 | **Maintenance and work orders** | Work order board, assign to staff or a vendor, schedule, parts and cost, emergency path, make-ready between residents | Report a problem, permission to enter, track it, confirm it's fixed and rate it | **Built (round 5)** |
 | 3 | **Renewals** | Leases ending list, renewal offers with the new rent, follow-ups, notice to vacate | See the offer, compare terms, sign, or give notice | Planned |
 | 4 | **Move-out and deposits** | Move-out inspection against the move-in report, itemized deductions, deposit return within NC's 30 days | Give notice, book the walk-through, see deductions, get the refund | Planned |
-| 5 | **Messages** | One inbox per household (text, email, portal), templates, bulk notices | Message the office, get notices in one place | Planned |
-| 6 | **Accounting basics** | Ledger per household, deposit trust account, bank deposits, owner statements, payables for vendors | Statement and payment history | Planned |
+| 5 | **Messages** | One inbox per household (text, email, portal), templates, bulk notices | Message the office, get notices in one place | **Built (round 7)**, sending simulated |
+| 6 | **Accounting basics** | Ledger per household, deposit trust account, bank deposits, owner statements, payables for vendors | Statement and payment history | Partly built: ledgers, checks and money orders, charges and credits, owner statements (round 7). Bank and payables later |
 | 7 | **Reports and owner view** | Rent roll, who owes, leases ending, occupancy, leasing funnel, work order times, owner reports | — | Partly built (rounds 1 to 3) |
 | 8 | **Users, roles and portals** | Users and roles page, role and property limits on every page and button | Each household sees only its own page | **Built: roles, limits and View as.** Sign-in and adding people come later |
 | 9 | **Connectors** | Connections page, sync, write-back outbox and import files | — | Built: Rentvine API, file import for closed systems, stubs for the rest |
@@ -186,6 +186,29 @@ Payments, screening reports and messages are simulated. Nothing is charged or se
 - **Leasing agents** can log a request for a resident who calls or walks in, and see
   where it stands, without assigning it.
 
+## What round 7 built (act anywhere, one history, Messages, polish)
+
+- **Act in the panel:** every next step, with its pop-up, lives in the side panel. A
+  decision shows income to rent, credit and evictions next to the buttons. Approving
+  anyway or denying needs a reason.
+- **One history per person:** leasing steps, money, messages and repairs in one list,
+  grouped by day, with filters.
+- **Messages:** an inbox (`/messages`) with unread counts, templates, a channel choice and
+  "New conversation"; residents get a Messages tab. New permission: "Message renters and
+  residents" (property manager, leasing agent, accountant, owner, regional manager).
+- **Morning brief:** the top of Today, weighted toward what's urgent, with one place to start.
+- **Bulk messages:** tick rows on Residents or Rent, pick a template or write one.
+  `{first}` and `{balance}` fill in per person.
+- **Owner statements:** Accounting, Owner statements tab, printable.
+- **Money in the panel:** record a check or money order, post a charge or credit (with a
+  reason), queued back to the source system.
+- **Feel:** page changes cross-fade, buttons press in and show a spinner while saving
+  (and can't be pressed twice), success messages fade away on their own while errors
+  stay, numbers count up, cards rise in, the panel only slides in when first opened.
+  All of it turns off for people who ask their device for less motion.
+- **Online-ready:** `Dockerfile`, `render.yaml`, a password gate and a health check. See
+  `docs/DEPLOY.md`.
+
 ## Rules used (check with a North Carolina attorney before real use)
 
 - Security deposit limits, trust account and 30-day return: NC G.S. 42-50 to 42-52.
@@ -219,5 +242,6 @@ Version 2 (round 6) answers "show everything, but don't overwhelm" with four lay
    costs, lease and documents) opens on top and closes with Escape.
 
 The navigation is dark (#0E1A19) with a search box (Command K). Nothing needs
-JavaScript to work: tabs, panels and sheets are plain links. A few lines of script
-add the keyboard shortcuts only.
+JavaScript to work: tabs, panels and sheets are plain links. A small script adds
+polish on top: keyboard shortcuts, toasts, busy buttons, templates, select all and
+numbers that count up.
