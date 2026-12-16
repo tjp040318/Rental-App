@@ -1,5 +1,6 @@
 // Read-only reports across every connected system (the first version's pages).
 import type { WebContext } from './context.ts';
+import { seesPropName, seesProp, propertyOfRecord } from './context.ts';
 import { esc, table, stat } from './ui.ts';
 import { rentRoll, delinquency, expiringLeases, dataChecks, money } from '../product/reports.ts';
 import type { Property, Unit } from '../model.ts';
@@ -20,13 +21,14 @@ const match = (system: string) => (s: string) => system === 'all' || s === syste
 
 export function overview(ctx: WebContext, system: string): string {
   const m = match(system);
-  const units = ctx.store.all<Unit>('unit').filter((u) => m(u.source.system));
-  const props = ctx.store.all<Property>('property').filter((p) => m(p.source.system));
-  const rr = rentRoll(ctx.store).filter((r) => m(r.system));
+  const pn = seesPropName(ctx);
+  const units = ctx.store.all<Unit>('unit').filter((u) => m(u.source.system) && seesProp(ctx, u.propertyId));
+  const props = ctx.store.all<Property>('property').filter((p) => m(p.source.system) && seesProp(ctx, p.id));
+  const rr = rentRoll(ctx.store).filter((r) => m(r.system) && pn(r.property));
   const occupied = rr.filter((r) => r.status.startsWith('occupied')).length;
-  const owed = delinquency(ctx.store, ctx.today).filter((d) => m(d.system));
-  const ending = expiringLeases(ctx.store, ctx.today).filter((e) => m(e.system));
-  const problems = dataChecks(ctx.store).filter((f) => m(f.system));
+  const owed = delinquency(ctx.store, ctx.today).filter((d) => m(d.system) && pn(d.property));
+  const ending = expiringLeases(ctx.store, ctx.today).filter((e) => m(e.system) && pn(e.property));
+  const problems = dataChecks(ctx.store).filter((f) => m(f.system) && seesProp(ctx, propertyOfRecord(ctx, f.recordId)));
   const occ = units.length ? Math.round((occupied / units.length) * 1000) / 10 : 0;
   const q = system === 'all' ? '' : `?system=${encodeURIComponent(system)}`;
   const card = (label: string, value: string, href: string, note = '') => stat(label, value, note, href + q);
@@ -38,7 +40,7 @@ export function overview(ctx: WebContext, system: string): string {
     ${card('Leases ending in 90 days', String(ending.length), '/expiring', 'no renewal on file')}
     ${card('Data problems', String(problems.length), '/checks', `${problems.filter((p) => p.severity === 'high').length} high`)}
   </div>`;
-  const bySystem = systemsIn(ctx.store).filter(m).map((s) => {
+  const bySystem = systemsIn(ctx.store).filter(m).filter((s) => rr.some((r) => r.system === s)).map((s) => {
     const u = rr.filter((r) => r.system === s);
     return [badge(s), esc(new Set(u.map((r) => r.property)).size), esc(u.length), esc(u.filter((r) => r.status.startsWith('occupied')).length)];
   });
@@ -46,7 +48,7 @@ export function overview(ctx: WebContext, system: string): string {
 }
 
 export function rentRollPage(ctx: WebContext, system: string): string {
-  const rows = rentRoll(ctx.store).filter((r) => match(system)(r.system));
+  const rows = rentRoll(ctx.store).filter((r) => match(system)(r.system) && seesPropName(ctx)(r.property));
   return table(['System', 'Property', 'Unit', 'Status', 'Residents', 'Lease start', 'Lease end', 'Rent', 'Balance'],
     rows.map((r) => [badge(r.system), esc(r.property), esc(r.unit), `<span class="chip ${r.status === 'vacant' ? 'gray' : r.status === 'occupied' ? 'good' : 'warn'}">${esc(r.status)}</span>`,
       esc(r.residents), esc(r.leaseStart ?? ''), esc(r.leaseEnd ?? ''), esc(money(r.rentCents)), esc(money(r.balanceCents))]),
@@ -54,7 +56,7 @@ export function rentRollPage(ctx: WebContext, system: string): string {
 }
 
 export function delinquencyPage(ctx: WebContext, system: string): string {
-  const rows = delinquency(ctx.store, ctx.today).filter((r) => match(system)(r.system));
+  const rows = delinquency(ctx.store, ctx.today).filter((r) => match(system)(r.system) && seesPropName(ctx)(r.property));
   const sum = (f: (r: (typeof rows)[number]) => number) => money(rows.reduce((s, r) => s + f(r), 0));
   const cell = (c: number) => (c ? esc(money(c)) : '<span class="dim">–</span>');
   return '<p class="muted">Open charges grouped by how many days ago they were posted.</p>' +
@@ -64,7 +66,7 @@ export function delinquencyPage(ctx: WebContext, system: string): string {
 }
 
 export function expiringPage(ctx: WebContext, system: string): string {
-  const rows = expiringLeases(ctx.store, ctx.today).filter((r) => match(system)(r.system));
+  const rows = expiringLeases(ctx.store, ctx.today).filter((r) => match(system)(r.system) && seesPropName(ctx)(r.property));
   return '<p class="muted">Current leases ending in the next 90 days with no renewal or new lease on file.</p>' +
     table(['System', 'Property', 'Unit', 'Residents', 'Ends', 'Days left'],
       rows.map((r) => [badge(r.system), esc(r.property), esc(r.unit), esc(r.residents), esc(r.endDate), `<span class="chip ${r.daysLeft <= 30 ? 'warn' : 'good'}">${esc(r.daysLeft)}</span>`]),
@@ -72,7 +74,7 @@ export function expiringPage(ctx: WebContext, system: string): string {
 }
 
 export function checksPage(ctx: WebContext, system: string): string {
-  const rows = dataChecks(ctx.store).filter((r) => match(system)(r.system));
+  const rows = dataChecks(ctx.store).filter((r) => match(system)(r.system) && seesProp(ctx, propertyOfRecord(ctx, r.recordId)));
   return '<p class="muted">Problems found in the data each system sent us. Each one is something to fix in that system.</p>' +
     table(['Severity', 'System', 'Problem', 'Record'],
       rows.map((f) => [`<span class="chip ${f.severity === 'high' ? 'bad' : f.severity === 'medium' ? 'warn' : 'gray'}">${esc(f.severity)}</span>`, badge(f.system), esc(f.message), `<code>${esc(f.recordId)}</code>`]));

@@ -17,7 +17,7 @@ Needs Node 22.5 or newer. No packages to install.
 ```
 npm run web      # see it in your browser: open http://localhost:3000 (Ctrl+C to stop)
 npm run demo     # same sample data, printed in the terminal
-npm test         # 41 tests
+npm test         # 49 tests
 npm run cli -- connectors                 # what each system takes to connect
 npm run cli -- sync   my.config.json      # pull configured connectors into SQLite
 npm run cli -- report my.config.json      # rent roll, delinquency, expirations, data checks
@@ -42,7 +42,12 @@ on your own computer. If port 3000 is busy, run `PORT=3001 npm run web`.
 - **Connections:** the systems connected, and changes waiting to go back to them
   (with an import file for systems that can't take changes by API).
 
-**Renter app: http://localhost:3000/renter**
+**View as:** the menu at the bottom left switches between made-up staff (owner,
+regional manager, property manager, leasing agent, accountant, maintenance supervisor,
+technician, vendor). Each sees only their role's pages and buttons, and only their
+properties. **Users and roles** (as the owner) shows the full permission table.
+
+**Resident portal: http://localhost:3000/renter**
 
 Pick a person to see their phone view: book a tour, apply, sign the lease, finish
 move-in steps, pay rent, set up autopay. Every step works and shows up on the staff
@@ -71,6 +76,8 @@ src/web.ts                    the web app: routes and form actions (npm run web)
 src/web/ui.ts                 shared layout and the Hai look
 src/web/staff.ts, renter.ts   staff pages and renter pages
 src/web/reports.ts            report and connection pages
+src/web/people.ts             users and roles page, View as menu, maintenance portal start page
+src/auth/roles.ts             roles, permissions, property limits, demo staff
 public/fonts/                 Inter (SIL Open Font License)
 docs/MODULES.md               module map and build order
 src/demo-data.ts              loads the sample data for the demo and the web page
@@ -95,4 +102,4 @@ in `capabilities.write`. Register it in `src/registry.ts` and add tests against 
   (a payment processor, a screening company, an e-signature service), each with its own account.
 - The North Carolina rules in `src/ops/rules.ts` come from the statutes but need a
   lawyer's review before real use.
-- No sign-in yet: anyone who opens the page sees every renter.
+- No sign-in yet: "View as" stands in for it, and the resident portal lets you pick any renter.

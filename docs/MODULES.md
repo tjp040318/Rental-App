@@ -11,7 +11,7 @@ without switching off its current software.
 ## How the pieces connect
 
 ```
- Renter app (/renter)                  Staff app (/)
+ Resident portal (/renter)             Company portal (/)   Maintenance portal (/work)
  tour · apply · sign · move in ·       Today · pipeline · household file ·
  pay · request repairs · renew ·       rent · work orders · renewals ·
  move out · messages                   move-outs · accounting · reports
@@ -31,6 +31,83 @@ without switching off its current software.
 A household is the thread that ties it together: the same record is a lead, then an
 applicant, then a resident with a balance, work orders, a renewal and a move-out.
 
+## Three portals, one system
+
+Everyone signs in to the same system and sees one of three portals. What they see is
+set by their **role** and by the **properties** they're assigned to. A property
+manager at Oak Ridge never sees Pine Hollow's applicants; a vendor never sees a
+resident's phone number or balance.
+
+### Company portal (staff at the management company)
+
+Main screens: **Today** (what needs this person now), **Leasing pipeline** and each
+household's file, **Available homes**, **Rent**, **Residents**, **Work orders**,
+**Reports**, **Connections**, **Users and roles**. Each role sees only the screens and
+buttons its permissions allow, so a leasing agent's Today shows tours and follow-ups,
+and an accountant's shows money.
+
+### Resident portal (applicants and residents)
+
+One page per household that always shows where they are and the one next step: find
+a home with the full monthly price, book a tour, apply, see the decision, sign, finish
+move-in steps, pay and set up autopay. Next rounds add repair requests, renewal offers,
+giving notice, move-out and deposit return, and messages. A resident sees only their
+own household.
+
+### Maintenance portal (technicians and outside vendors)
+
+Built with the maintenance module next. A **supervisor** gets the work order board,
+assigning and scheduling, vendor cost approval, the emergency path and make-ready.
+A **technician** gets today's jobs in route order with the problem, photos and
+permission to enter. A **vendor** gets only the jobs sent to their company, with a
+place for photos and invoices, and reaches people through the app instead of seeing
+their phone numbers.
+
+### Roles and what each can do
+
+| Can | Owner or executive | Regional manager | Property manager | Leasing agent | Accountant | Maintenance supervisor | Maintenance technician | Outside vendor |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| See leads, applicants and available homes | ✓ | ✓ | ✓ | ✓ |  |  |  |  |
+| Work leads: reply, tours, reminders, move-in steps | ✓ | ✓ | ✓ | ✓ |  |  |  |  |
+| See income, credit and screening details | ✓ | ✓ | ✓ |  |  |  |  |  |
+| Approve or deny applications | ✓ | ✓ | ✓ |  |  |  |  |  |
+| Send leases for signature | ✓ | ✓ | ✓ | ✓ |  |  |  |  |
+| Countersign leases for the owner | ✓ | ✓ | ✓ |  |  |  |  |  |
+| Hand over keys | ✓ | ✓ | ✓ | ✓ |  |  |  |  |
+| See residents and their contact details | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| See balances, payments and rent | ✓ | ✓ | ✓ |  | ✓ |  |  |  |
+| Post charges and credits, fix late fees | ✓ | ✓ | ✓ |  | ✓ |  |  |  |
+| Approve deposit deductions and refunds | ✓ | ✓ | ✓ |  | ✓ |  |  |  |
+| Ledger, trust account, owner statements, vendor bills | ✓ | ✓ |  |  | ✓ |  |  |  |
+| See reports | ✓ | ✓ | ✓ |  | ✓ |  |  |  |
+| See and assign every work order, approve vendor costs | ✓ | ✓ | ✓ |  |  | ✓ |  |  |
+| See and update work orders assigned to them |  |  |  |  |  |  | ✓ |  |
+| See their own jobs, send invoices and photos |  |  |  |  |  |  |  | ✓ |
+| Connect systems and see what goes back to them | ✓ |  |  |  |  |  |  |  |
+| Add people and set their roles | ✓ |  |  |  |  |  |  |  |
+
+The owner can also set up connections and manage people. Credit, income and rental
+history are shown only to people who decide applications, which keeps screening
+information to those with a reason to use it, as the Fair Credit Reporting Act expects.
+
+Each person is also limited to their assigned properties (or all of them). In the
+demo:
+
+| Person | Role | Properties |
+|---|---|---|
+| Avery Stone | Owner or executive | All |
+| Morgan Reyes | Regional manager | Maple Court, Pine Hollow Townhomes |
+| Dev Patel | Property manager | Oak Ridge Apartments |
+| Kim Alvarez | Leasing agent | Oak Ridge Apartments, Maple Court |
+| Lena Brooks | Accountant | All |
+| Ray Ortiz | Maintenance supervisor | All |
+| Tomas Silva | Maintenance technician | Oak Ridge Apartments |
+| Bright Line Plumbing | Outside vendor | Only jobs sent to them |
+
+All made up. Use **View as** at the bottom of the left rail to switch between them.
+The roles live in `src/auth/roles.ts`; real sign-in, adding people and custom roles
+come later.
+
 ## Modules, in the order we're building them
 
 | # | Module | Staff side | Renter side | Status |
@@ -42,7 +119,8 @@ applicant, then a resident with a balance, work orders, a renewal and a move-out
 | 5 | **Messages** | One inbox per household (text, email, portal), templates, bulk notices | Message the office, get notices in one place | Planned |
 | 6 | **Accounting basics** | Ledger per household, deposit trust account, bank deposits, owner statements, payables for vendors | Statement and payment history | Planned |
 | 7 | **Reports and owner view** | Rent roll, who owes, leases ending, occupancy, leasing funnel, work order times, owner reports | — | Partly built (rounds 1 to 3) |
-| 8 | **Connectors** | Connections page, sync, write-back outbox and import files | — | Built: Rentvine API, file import for closed systems, stubs for the rest |
+| 8 | **Users, roles and portals** | Users and roles page, role and property limits on every page and button | Each household sees only its own page | **Built: roles, limits and View as.** Sign-in and adding people come later |
+| 9 | **Connectors** | Connections page, sync, write-back outbox and import files | — | Built: Rentvine API, file import for closed systems, stubs for the rest |
 
 Why this order: leasing and rent touch every renter and every dollar, so they come
 first. Maintenance is what residents use most once they live there, and it's the

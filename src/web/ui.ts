@@ -25,15 +25,15 @@ const head = (title: string) => `<!doctype html><html lang="en"><head><meta char
 
 const mark = `<span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" fill="currentColor"/></svg></span>`;
 
-export function staffPage(opts: { path: string; title: string; sub?: string; actions?: string; body: string; url: URL; nav: NavGroup[]; today: string }): string {
+export function staffPage(opts: { path: string; title: string; sub?: string; actions?: string; body: string; url: URL; nav: NavGroup[]; today: string; who?: string; viewAs?: string }): string {
   const groups = opts.nav.map((g) => `<div class="navgroup">${g.title ? `<div class="navtitle">${esc(g.title)}</div>` : ''}${
     g.items.map((i) => {
       const on = i.match ? i.match(opts.path) : opts.path === i.href;
       return `<a href="${i.href}" class="navitem${on ? ' on' : ''}"${on ? ' aria-current="page"' : ''}><span>${esc(i.label)}</span>${i.count ? `<span class="navcount">${i.count}</span>` : ''}</a>`;
     }).join('')}${(g.soon ?? []).map((s) => `<div class="navitem soon"><span>${esc(s)}</span><span class="soontag">next</span></div>`).join('')}</div>`).join('');
   return `${head(opts.title)}<body class="staff">
-<aside class="rail"><a class="brand" href="/">${mark}<span>${APP_NAME}</span></a><div class="who">Kim · Leasing office</div>${groups}
-<a class="swap" href="/renter">Open the renter app →</a></aside>
+<aside class="rail"><a class="brand" href="/">${mark}<span>${APP_NAME}</span></a><div class="who">${esc(opts.who ?? 'Leasing office')}</div>${groups}
+${opts.viewAs ?? ''}<a class="swap" href="/renter">Open the resident portal →</a></aside>
 <main class="desk"><div class="top"><div><h1>${esc(opts.title)}</h1>${opts.sub ? `<div class="sub">${opts.sub}</div>` : ''}</div>${opts.actions ? `<div class="topact">${opts.actions}</div>` : ''}</div>
 ${flash(opts.url)}${opts.body}
 <footer>Sample data on your computer, as of ${esc(opts.today)}. Payments, screening and messages are simulated: nothing is charged or sent.</footer></main></body></html>`;
@@ -112,7 +112,9 @@ h2{font-size:15px;font-weight:600;margin:28px 0 10px}h3{font-size:14px;font-weig
 .navcount{font-size:11px;font-weight:600;background:var(--accent-air);color:var(--accent);border-radius:99px;padding:0 7px}
 .navitem.soon{color:var(--ink-3);font-weight:400;cursor:default}.navitem.soon:hover{background:none}
 .soontag{font-size:10px;text-transform:uppercase;letter-spacing:.05em;border:1px solid var(--hair-2);border-radius:99px;padding:0 6px}
-.swap{margin-top:auto;padding:10px;font-weight:600;text-decoration:none;font-size:13px}
+.viewas{margin-top:auto;padding:10px 8px 4px;border-top:1px solid var(--hair-2)}.viewas label{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);margin-bottom:6px}.viewas select{width:100%;font-size:13px;padding:6px 8px}.viewas .rolehint{font-size:11.5px;color:var(--ink-3);margin-top:6px;line-height:1.35}
+.matrix .yes{color:var(--accent);font-weight:700}.matrix th.num{white-space:normal;min-width:84px;vertical-align:bottom}
+.swap{padding:10px;font-weight:600;text-decoration:none;font-size:13px}
 .desk{flex:1;min-width:0;padding:26px 34px 40px;max-width:1280px}
 .top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:18px}
 .top h1{font-size:22px;font-weight:650}.sub{color:var(--ink-2);margin-top:3px}.topact{display:flex;gap:8px;align-items:center;flex-wrap:wrap}

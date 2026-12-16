@@ -1,6 +1,8 @@
 // Staff side: what needs doing today, the leasing pipeline, each household's file,
 // available homes, rent, and residents.
 import type { WebContext } from './context.ts';
+import { can, households, homes, feeIssues, seesPropName, userOf } from './context.ts';
+import { whoCan } from '../auth/roles.ts';
 import { esc, card, chip, stat, table, form, button, field, input, select, stepper, APP_NAME } from './ui.ts';
 import {
   availability, nextStep, balance, lateFeeIssues, unitInfo, money, fmtDate, fmtWhen, tourKindLabel, leaseDraft, systemName,
@@ -23,15 +25,18 @@ const ORDER = { now: 0, today: 1, soon: 2 } as const;
 
 export function todayPage(c: WebContext): string {
   const { x } = c;
-  const hs = x.ops.all();
+  const hs = can(c, 'leasing.view') ? households(c) : [];
+  const money_ = can(c, 'money.view');
   const todos = hs.map((h) => nextStep(x, h)).filter((t): t is Todo => !!t).sort((a, b) => ORDER[a.urgency] - ORDER[b.urgency]);
-  const mine = todos.filter((t) => t.who === 'staff');
-  const theirs = todos.filter((t) => t.who === 'renter');
-  const owed = hs.filter((h) => h.stage === 'resident').map((h) => ({ h, b: balance(x, h) })).filter((r) => r.b.owedCents > 0);
-  const fees = lateFeeIssues(x);
-  const rr = rentRoll(c.store);
+  // A decision or countersignature only shows as "yours" to someone who can do it.
+  const mineOk = (t: Todo) => (!/^Decide on/.test(t.title) || can(c, 'screening.decide')) && (!/^Countersign/.test(t.title) || can(c, 'lease.countersign'));
+  const mine = todos.filter((t) => t.who === 'staff' && mineOk(t));
+  const theirs = todos.filter((t) => t.who === 'renter' || (t.who === 'staff' && !mineOk(t)));
+  const owed = money_ ? households(c).filter((h) => h.stage === 'resident').map((h) => ({ h, b: balance(x, h) })).filter((r) => r.b.owedCents > 0) : [];
+  const fees = money_ ? feeIssues(c) : [];
+  const rr = rentRoll(c.store).filter((r) => seesPropName(c)(r.property));
   const occ = rr.length ? Math.round((rr.filter((r) => r.status.startsWith('occupied')).length / rr.length) * 100) : 0;
-  const open = availability(x).filter((a) => !a.heldBy);
+  const open = homes(c).filter((a) => !a.heldBy);
   const decide = hs.filter((h) => h.stage === 'applied' && h.screening?.needsReview).length;
 
   const alerts: string[] = [];
@@ -39,20 +44,20 @@ export function todayPage(c: WebContext): string {
   if (owed.length) alerts.push(`<a class="todo" href="/rent">${chip('Rent', 'warn')}<div><div class="t">${owed.length} households owe ${money(owed.reduce((s, r) => s + r.b.owedCents, 0))}</div><div class="d">Biggest: ${esc(owed.sort((a, b) => b.b.owedCents - a.b.owedCents).slice(0, 2).map((r) => `${r.h.name} ${money(r.b.owedCents)}`).join(', '))}</div></div><span class="go">Open →</span></a>`);
 
   return `<div class="stats">
-    ${stat('Occupancy', `${occ}%`, `${rr.length} homes in 2 systems`, '/reports')}
-    ${stat('Homes open to rent', String(open.length), open.length ? `next: ${open[0].label.replace(', unit', '')}` : 'all held', '/homes')}
-    ${stat('Applications to decide', String(decide), decide ? 'waiting on you' : 'none waiting', '/leasing')}
-    ${stat('Rent owed', money(owed.reduce((s, r) => s + r.b.owedCents, 0)), `${owed.length} households`, '/rent')}
+    ${stat('Occupancy', `${occ}%`, `${rr.length} homes you look after`, can(c, 'reports.view') ? '/reports' : '')}
+    ${can(c, 'leasing.view') ? stat('Homes open to rent', String(open.length), open.length ? `next: ${open[0].label.replace(', unit', '')}` : 'all held', '/homes') : ''}
+    ${can(c, 'leasing.view') ? stat('Applications to decide', String(decide), decide ? (can(c, 'screening.decide') ? 'waiting on you' : 'waiting on a manager') : 'none waiting', '/leasing') : ''}
+    ${money_ ? stat('Rent owed', money(owed.reduce((s, r) => s + r.b.owedCents, 0)), `${owed.length} households`, '/rent') : ''}
   </div>
   <div class="grid2">
     <div><h2>Needs you</h2>${todoList(mine, 'Nothing needs you right now.')}${alerts.length ? `<h2>Money</h2><div class="list">${alerts.join('')}</div>` : ''}</div>
-    <div><h2>Waiting on renters</h2>${todoList(theirs, 'Nobody owes you anything.')}</div>
+    ${can(c, 'leasing.view') ? `<div><h2>Waiting on renters</h2>${todoList(theirs, 'Nobody owes you anything.')}</div>` : ''}
   </div>`;
 }
 
 export function pipelinePage(c: WebContext): string {
   const { x } = c;
-  const hs = x.ops.all();
+  const hs = households(c);
   const cols = PIPELINE.map(({ stage, label }) => {
     const items = hs.filter((h) => h.stage === stage);
     return `<div class="col"><div class="colhead"><span>${esc(label)}</span><span>${items.length}</span></div>${items.map((h) => {
@@ -62,14 +67,14 @@ export function pipelinePage(c: WebContext): string {
     }).join('') || '<div class="dim small" style="padding:4px">None</div>'}</div>`;
   }).join('');
   const closed = hs.filter((h) => h.stage === 'denied' || h.stage === 'lost');
-  const avail = availability(x);
+  const avail = homes(c);
   const unitOpts: [string, string][] = [['', 'Not sure yet'], ...avail.map((a): [string, string] => [a.unitId, `${a.label} (${a.availableFrom <= c.today ? 'now' : fmtDate(a.availableFrom)})`])];
   const addLead = `<details class="card"><summary>+ Add a lead (phone call or walk-in)</summary>${form('add_lead', '', '/leasing', `
     <div class="fields">${field('Name', input('name', { required: true }))}${field('Email', input('email', { type: 'email' }))}${field('Phone', input('phone', { type: 'tel' }))}
     ${field('Came from', select('source', [['Phone', 'Phone call'], ['Walk-in', 'Walk-in'], ['Referral', 'Referral'], ['Zillow', 'Zillow'], ['Apartments.com', 'Apartments.com'], ['Website', 'Our website']]))}
     ${field('Interested in', select('unitId', unitOpts))}${field('Wants to move in', input('desiredMoveIn', { type: 'date' }))}</div>
     <div class="btnrow">${button('Add lead')}</div>`)}</details>`;
-  return `${addLead}<div class="board">${cols}</div>
+  return `${can(c, 'leasing.work') ? addLead : ''}<div class="board">${cols}</div>
   <h2>Closed</h2>${table(['Name', 'Home', 'Outcome'], closed.map((h) => [`<a href="/leasing/${h.id}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), h.stage === 'denied' ? chip('Denied, notice sent', 'bad') : chip(h.lostReason ?? 'Lost', 'gray')]), { empty: 'Nobody closed out yet.' })}`;
 }
 
@@ -100,8 +105,9 @@ export function householdPage(c: WebContext, h: Household, back: string): string
       h.stage === 'tour_booked' ? form('no_show', h.id, here, button('They didn\'t show', 'secondary')) : '',
       h.stage === 'toured' ? `<a class="btn secondary" href="/renter/${h.id}">See their application page</a>` : '',
     ].filter(Boolean).join('');
+    const work = can(c, 'leasing.work');
     panels.push(card(`<h3>Tour</h3>${h.tour ? `<p>${chip(h.tour.status === 'done' ? 'Toured' : h.tour.status === 'no_show' ? 'Missed' : 'Booked', h.tour.status === 'done' ? 'good' : h.tour.status === 'no_show' ? 'warn' : 'teal')} ${esc(tourKindLabel(h.tour.kind))}, ${esc(fmtWhen(h.tour.at))}</p>` : '<p class="muted">No tour yet.</p>'}
-      ${acts ? `<div class="btnrow">${acts}</div>` : ''}<details style="margin-top:12px"><summary>${h.tour ? 'Move the tour' : 'Book a tour for them'}</summary>${tourForm}</details>`));
+      ${work && acts ? `<div class="btnrow">${acts}</div>` : ''}${work ? `<details style="margin-top:12px"><summary>${h.tour ? 'Move the tour' : 'Book a tour for them'}</summary>${tourForm}</details>` : ''}`));
   }
 
   // Application and screening
@@ -110,7 +116,9 @@ export function householdPage(c: WebContext, h: Household, back: string): string
     const tone = s.decision === 'approve' ? 'good' : s.decision === 'conditional' ? 'warn' : 'bad';
     const words = { approve: 'Meets every rule', conditional: 'Meets the rules only with a condition', deny: 'Doesn\'t meet the rules' }[s.decision];
     let decideBox = '';
-    if (h.stage === 'applied' && s.needsReview) {
+    if (h.stage === 'applied' && s.needsReview && !can(c, 'screening.decide')) {
+      decideBox = `<p class="small muted" style="margin-top:14px">Waiting on a ${esc(whoCan('screening.decide'))} to decide. Your role sees the result but not the credit and income details.</p>`;
+    } else if (h.stage === 'applied' && s.needsReview) {
       decideBox = `<h3 style="margin-top:16px">Your decision</h3>
         ${s.reviewNotes.map((n) => `<p class="flash bad" style="font-weight:400">${esc(n)}</p>`).join('')}
         <div class="grid2">
@@ -120,19 +128,20 @@ export function householdPage(c: WebContext, h: Household, back: string): string
     }
     panels.push(card(`<h3>Application and screening</h3>
       <dl class="kv"><dt>People</dt><dd>${esc(a.applicants.map((p) => `${p.name}${p.role === 'co_applicant' ? ' (co-applicant)' : p.role === 'guarantor' ? ' (guarantor)' : ''}`).join(', '))}${a.occupants ? `, plus ${a.occupants} more living there` : ''}</dd>
-      <dt>Income</dt><dd>${money(a.monthlyIncomeCents)} a month${a.employer ? `, ${esc(a.employer)}` : ''} · ${a.incomeCheck === 'payroll_link' ? chip('Verified by payroll link', 'good') : chip('Pay stubs, check them', 'warn')}</dd>
-      <dt>Income vs rent</dt><dd>${s.incomeRatio} times</dd><dt>Credit</dt><dd>${s.creditScore}</dd><dt>Evictions</dt><dd>${s.evictionsInLookback ? `${s.evictionsInLookback} in 5 years` : 'None in 5 years'}</dd>
+      ${can(c, 'screening.details') ? `<dt>Income</dt><dd>${money(a.monthlyIncomeCents)} a month${a.employer ? `, ${esc(a.employer)}` : ''} · ${a.incomeCheck === 'payroll_link' ? chip('Verified by payroll link', 'good') : chip('Pay stubs, check them', 'warn')}</dd>
+      <dt>Income vs rent</dt><dd>${s.incomeRatio} times</dd><dt>Credit</dt><dd>${s.creditScore}</dd><dt>Evictions</dt><dd>${s.evictionsInLookback ? `${s.evictionsInLookback} in 5 years` : 'None in 5 years'}</dd>` : `<dt>Details</dt><dd class="small muted">Income, credit and rental history are shown only to people who decide applications.</dd>`}
       <dt>Pets</dt><dd>${a.pets.length ? esc(a.pets.map((p) => `${p.kind}${p.weightLbs ? ` (${p.weightLbs} lbs)` : ''}`).join(', ')) : 'None'}</dd><dt>Vehicles</dt><dd>${a.vehicles}</dd>
       <dt>Result</dt><dd>${chip(words, tone)} <span class="dim small">simulated report</span></dd>
       ${s.final ? `<dt>Decision</dt><dd>${esc({ approve: 'Approved', conditional: `Approved with ${s.final.condition === 'guarantor' ? 'a guarantor' : 'an extra deposit'}`, deny: 'Denied' }[s.final.decision])} by ${esc(s.final.by)}${s.final.reason ? `: "${esc(s.final.reason)}"` : ''}</dd>` : ''}</dl>
-      ${s.reasons.length ? `<p class="small muted" style="margin-bottom:0">Why: ${esc(s.reasons.join(' '))}</p>` : ''}
+      ${s.reasons.length && can(c, 'screening.details') ? `<p class="small muted" style="margin-bottom:0">Why: ${esc(s.reasons.join(' '))}</p>` : ''}
       ${decideBox}
-      ${s.notice ? `<details style="margin-top:12px"><summary>Adverse action notice that was sent</summary><div class="notice">${esc(s.notice)}</div></details>` : ''}
+      ${s.notice && can(c, 'screening.details') ? `<details style="margin-top:12px"><summary>Adverse action notice that was sent</summary><div class="notice">${esc(s.notice)}</div></details>` : ''}
       <details style="margin-top:10px"><summary>Written screening rules</summary><ul class="small">${CRITERIA_TEXT.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></details>`));
   }
 
   // Lease
-  if (h.stage === 'approved') {
+  if (h.stage === 'approved' && !can(c, 'lease.send')) panels.push(card(`<h3>Lease</h3><p class="muted small">Approved. A ${esc(whoCan('lease.send'))} sends the lease.</p>`));
+  if (h.stage === 'approved' && can(c, 'lease.send')) {
     const d = leaseDraft(x, h);
     panels.push(card(`<h3>Send the lease</h3>
       <p class="muted small">The documents are picked by rules for this home and household: ${esc(d.packet.map((p) => p.title).join(', '))}.</p>
@@ -145,14 +154,14 @@ export function householdPage(c: WebContext, h: Household, back: string): string
   if (h.lease) {
     const l = h.lease;
     const signers = l.signers.map((s) => `<li class="checkrow" style="padding:6px 0"><span class="tick${s.signedAt ? ' on' : ''}">${s.signedAt ? '✓' : ''}</span><span>${esc(s.name)} <span class="dim small">${s.role === 'manager' ? 'manager' : s.role.replace('_', '-')}</span></span><span style="margin-left:auto" class="small muted">${s.signedAt ? `signed ${esc(fmtWhen(s.signedAt))}` : s.role === 'manager' ? '' : s.remindedAt ? `reminded ${esc(fmtWhen(s.remindedAt))}` : 'waiting'}</span>
-      ${!s.signedAt && s.role !== 'manager' && h.stage === 'lease_sent' ? form('remind', h.id, here, `<input type="hidden" name="signer" value="${esc(s.name)}">${button('Remind', 'ghost')}`) : ''}</li>`).join('');
+      ${!s.signedAt && s.role !== 'manager' && h.stage === 'lease_sent' && can(c, 'leasing.work') ? form('remind', h.id, here, `<input type="hidden" name="signer" value="${esc(s.name)}">${button('Remind', 'ghost')}`) : ''}</li>`).join('');
     const ready = h.stage === 'lease_sent' && l.signers.every((s) => s.role === 'manager' || s.signedAt);
     const wb = l.writeBackId ? `<p class="small muted">Lease queued to ${esc(systemName(info?.system ?? ''))} so it stays your record of truth. <a href="/connections">See what's waiting to go back</a></p>` : '';
     panels.push(card(`<h3>Lease</h3><dl class="kv"><dt>Home</dt><dd>${esc(info?.label ?? '')}</dd><dt>Dates</dt><dd>${esc(fmtDate(l.startDate))}${l.endDate ? ` to ${esc(fmtDate(l.endDate))}` : ', month to month'}</dd>
       <dt>Rent</dt><dd>${money(l.rentCents)} a month</dd><dt>Deposit</dt><dd>${money(l.depositCents)} <span class="dim small">(NC limit ${money(l.depositCapCents)})</span></dd>
       <dt>Documents</dt><dd>${l.packet.length}: ${esc(l.packet.map((p) => p.title).join(', '))}</dd></dl>
       <h3 style="margin-top:14px">Signatures</h3><ul class="checklist">${signers}</ul>
-      ${ready ? form('countersign', h.id, here, `<div class="btnrow">${button('Countersign and open move-in')}</div>`) : ''}${wb}`));
+      ${ready ? (can(c, 'lease.countersign') ? form('countersign', h.id, here, `<div class="btnrow">${button('Countersign and open move-in')}</div>`) : `<p class="small muted">Everyone has signed. Waiting on a ${esc(whoCan('lease.countersign'))} to countersign for the owner.</p>`) : ''}${wb}`));
   }
 
   // Move-in
@@ -161,16 +170,16 @@ export function householdPage(c: WebContext, h: Household, back: string): string
     const items = h.moveIn.map((i) => `<li><div class="checkrow"><span class="tick${i.doneAt ? ' on' : ''}">${i.doneAt ? '✓' : ''}</span><span>${esc(i.label)} <span class="dim small">${i.who === 'staff' ? 'you' : 'renter'}</span></span><span class="small muted" style="margin-left:auto">${i.doneAt ? esc(i.detail ?? fmtWhen(i.doneAt)) : ''}</span></div></li>`).join('');
     const renterLeft = h.moveIn.filter((i) => i.who === 'renter' && !i.doneAt).length;
     panels.push(card(`<h3>Move-in ${h.lease ? `· ${esc(fmtDate(h.lease.startDate))}` : ''}</h3><ul class="checklist">${items}</ul>
-      ${h.stage === 'moving_in' ? (renterLeft ? `<p class="small muted">Keys unlock once the renter finishes their ${renterLeft} step${renterLeft > 1 ? 's' : ''}. Move-in costs still owed: ${money(b.owedCents)}.</p>` : form('keys', h.id, here, `<div class="btnrow">${button('Hand over keys')}</div>`)) : ''}`));
+      ${h.stage === 'moving_in' ? (renterLeft ? `<p class="small muted">Keys unlock once the renter finishes their ${renterLeft} step${renterLeft > 1 ? 's' : ''}. Move-in costs still owed: ${money(b.owedCents)}.</p>` : (can(c, 'keys') ? form('keys', h.id, here, `<div class="btnrow">${button('Hand over keys')}</div>`) : '<p class="small muted">Ready for keys.</p>')) : ''}`));
   }
 
-  if (h.stage === 'resident') {
+  if (h.stage === 'resident' && can(c, 'money.view')) {
     const b = balance(x, h);
     panels.push(card(`<h3>Rent</h3><p>${b.owedCents ? `Owes <strong>${money(b.owedCents)}</strong>.` : 'Nothing owed.'} ${h.autopay?.on ? chip('Autopay on', 'good') : chip('No autopay', 'gray')}</p>
       ${h.syncedLeaseId ? `<p class="small muted">Lease and charges come from ${esc(h.source)}. Payments made here are queued back to it.</p>` : ''}<a class="btn secondary" href="/renter/${h.id}">See their portal</a>`));
   }
 
-  if (!['resident', 'denied', 'lost', 'moving_in'].includes(h.stage)) {
+  if (!['resident', 'denied', 'lost', 'moving_in'].includes(h.stage) && can(c, 'leasing.work')) {
     panels.push(`<details class="card"><summary>Close this lead</summary>${form('lost', h.id, here, `${field('Why', select('reason', [['Rented somewhere else', 'Rented somewhere else'], ['Stopped answering', 'Stopped answering'], ['Wanted a different move-in date', 'Wanted a different move-in date'], ['Over budget', 'Over budget']]))}<div class="btnrow">${button('Close lead', 'secondary')}</div>`)}</details>`);
   }
 
@@ -181,7 +190,7 @@ export function householdPage(c: WebContext, h: Household, back: string): string
 }
 
 export function homesPage(c: WebContext): string {
-  const rows = availability(c.x).map((a) => [
+  const rows = homes(c).map((a) => [
     `<strong>${esc(a.label)}</strong>`, esc([a.beds ? `${a.beds} bed` : '', a.baths ? `${a.baths} bath` : '', a.sqft ? `${a.sqft} sq ft` : ''].filter(Boolean).join(' · ') || '—'),
     esc(money(a.rentCents)), `<strong>${esc(money(a.monthlyTotalCents))}</strong>`, a.availableFrom <= c.today ? chip('Now', 'good') : esc(fmtDate(a.availableFrom)),
     a.heldBy ? chip(`Held for ${a.heldBy}`, 'indigo') : a.interested ? chip(`${a.interested} interested`, 'teal') : '<span class="dim">No leads yet</span>',
@@ -193,10 +202,10 @@ export function homesPage(c: WebContext): string {
 
 export function rentPage(c: WebContext): string {
   const { x } = c;
-  const hs = x.ops.all();
+  const hs = households(c);
   const owing = hs.map((h) => ({ h, b: balance(x, h) })).filter((r) => r.b.owedCents > 0).sort((a, b) => b.b.owedCents - a.b.owedCents);
-  const fees = lateFeeIssues(x);
-  const pays = x.ops.payments();
+  const fees = feeIssues(c);
+  const pays = x.ops.payments().filter((p) => hs.some((h) => h.id === p.householdId));
   const byId = new Map(hs.map((h) => [h.id, h]));
   const autopay = hs.filter((h) => h.autopay?.on).length;
   const residents = hs.filter((h) => h.stage === 'resident').length;
@@ -215,12 +224,15 @@ export function rentPage(c: WebContext): string {
 
 export function residentsPage(c: WebContext): string {
   const { x } = c;
-  const hs = x.ops.all().filter((h) => h.stage === 'resident' || h.stage === 'moving_in');
-  return table(['Household', 'Home', 'From', 'Owes', 'Autopay', ''], hs.map((h) => {
+  const hs = households(c).filter((h) => h.stage === 'resident' || h.stage === 'moving_in');
+  const showMoney = can(c, 'money.view');
+  return table(['Household', 'Home', 'From', 'Contact', ...(showMoney ? ['Owes', 'Autopay'] : []), ''], hs.map((h) => {
     const b = balance(x, h);
-    return [`<a href="/leasing/${h.id}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), h.stage === 'moving_in' ? chip('Moving in', 'teal') : esc(h.source), b.owedCents ? `<strong>${esc(money(b.owedCents))}</strong>` : '<span class="dim">$0.00</span>',
-      h.autopay?.on ? chip('On', 'good') : '<span class="dim">Off</span>', `<a href="/renter/${h.id}">Their portal →</a>`];
-  }), { numeric: [3] });
+    return [`<a href="/leasing/${h.id}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), h.stage === 'moving_in' ? chip('Moving in', 'teal') : esc(h.source),
+      `<span class="small">${esc([h.phone, h.email].filter(Boolean).join(' · ') || '—')}</span>`,
+      ...(showMoney ? [b.owedCents ? `<strong>${esc(money(b.owedCents))}</strong>` : '<span class="dim">$0.00</span>', h.autopay?.on ? chip('On', 'good') : '<span class="dim">Off</span>'] : []),
+      `<a href="/renter/${h.id}">Their portal →</a>`];
+  }), { numeric: showMoney ? [4] : [] });
 }
 
 export function unitCount(c: WebContext): number { return c.store.all<Unit>('unit').length; }
