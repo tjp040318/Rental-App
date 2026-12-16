@@ -4,8 +4,11 @@
   "private": true,
   "type": "module",
   "description": "Connector-first rental system: one shared data model over whatever property software an operator already runs.",
-  "engines": { "node": ">=22.5" },
+  "engines": {
+    "node": ">=22.5"
+  },
   "scripts": {
+    "web": "node --no-warnings --experimental-strip-types src/web.ts",
     "demo": "node --no-warnings --experimental-strip-types src/demo.ts",
     "cli": "node --no-warnings --experimental-strip-types src/cli.ts",
     "test": "node --no-warnings --experimental-strip-types --test test/*.test.ts"

@@ -12,8 +12,9 @@ built once on the shared model and work for every connected system.
 Needs Node 22.5 or newer. No packages to install.
 
 ```
-npm run demo     # fake Rentvine API + a sample report export, synced and reported together
-npm test         # 19 tests
+npm run web      # see it in your browser: open http://localhost:3000 (Ctrl+C to stop)
+npm run demo     # same sample data, printed in the terminal
+npm test         # 24 tests
 npm run cli -- connectors                 # what each system takes to connect
 npm run cli -- sync   my.config.json      # pull configured connectors into SQLite
 npm run cli -- report my.config.json      # rent roll, delinquency, expirations, data checks
@@ -21,6 +22,14 @@ npm run cli -- report my.config.json      # rent roll, delinquency, expirations,
 
 Copy `rental-connect.config.example.json` to `rental-connect.config.json` to set up real connections.
 API keys come from environment variables (`RENTVINE_ACCESS_KEY`, `RENTVINE_SECRET`), never the file.
+
+## See it in your browser
+
+`npm run web` loads the sample data (a fake Rentvine account and a sample report
+export standing in for Yardi) and starts a page on your own computer. Open
+http://localhost:3000. Pages: Overview, Rent roll, Who owes, Leases ending, Data
+problems and Connections, with a "Show" menu to filter by source system. If port
+3000 is busy, run `PORT=3001 npm run web` and open http://localhost:3001.
 
 ## Layout
 
@@ -35,6 +44,8 @@ src/store.ts                  SQLite store (node:sqlite), sync runs, errors, wri
 src/validate.ts               per-entity checks before anything is stored
 src/product/reports.ts        rent roll, delinquency aging, expiring leases, data checks
 src/product/actions.ts        queue work orders and charges back to the owning system
+src/web.ts                    local web page (npm run web)
+src/demo-data.ts              loads the sample data for the demo and the web page
 mock/rentvine-mock.ts         local stand-in for Rentvine's API
 sample-data/                  fake Rentvine data and a sample report export with mapping.json
 ```
@@ -51,4 +62,4 @@ in `capabilities.write`. Register it in `src/registry.ts` and add tests against 
 - Rentvine connector is built from public docs and tested against a mock, not a live account yet.
 - Rentvine ledger reads only open charges; payments and work orders come next.
 - Every sync is a full pull. Change tracking is by content hash. Incremental pulls come later.
-- No web UI yet; reports print to the terminal.
+- The web page shows sample data only and is read-only; it isn't wired to a real config yet.
