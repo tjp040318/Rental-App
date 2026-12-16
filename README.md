@@ -1,7 +1,10 @@
-# rental-connect
+# rental-connect (working name HaiRent)
 
-A first working version of a property management system that plugs into whatever
-software an operator already runs, the way Hai-Trust plugs into Veeva, Kneat and SharePoint.
+A property management system that plugs into whatever software an operator already
+runs, the way Hai-Trust plugs into Veeva, Kneat and SharePoint. The aim is one place
+for everything an apartment business does, for staff and renters, built around each
+step being quick and clear. See [docs/MODULES.md](docs/MODULES.md) for every module,
+how they connect, and the build order.
 
 Every system is read through a **connector** into one **shared data model**
 (properties, units, residents, leases, ledger entries, work orders). Features are
@@ -14,7 +17,7 @@ Needs Node 22.5 or newer. No packages to install.
 ```
 npm run web      # see it in your browser: open http://localhost:3000 (Ctrl+C to stop)
 npm run demo     # same sample data, printed in the terminal
-npm test         # 24 tests
+npm test         # 41 tests
 npm run cli -- connectors                 # what each system takes to connect
 npm run cli -- sync   my.config.json      # pull configured connectors into SQLite
 npm run cli -- report my.config.json      # rent roll, delinquency, expirations, data checks
@@ -26,10 +29,26 @@ API keys come from environment variables (`RENTVINE_ACCESS_KEY`, `RENTVINE_SECRE
 ## See it in your browser
 
 `npm run web` loads the sample data (a fake Rentvine account and a sample report
-export standing in for Yardi) and starts a page on your own computer. Open
-http://localhost:3000. Pages: Overview, Rent roll, Who owes, Leases ending, Data
-problems and Connections, with a "Show" menu to filter by source system. If port
-3000 is busy, run `PORT=3001 npm run web` and open http://localhost:3001.
+export standing in for Yardi), adds made-up renters at every step, and starts the app
+on your own computer. If port 3000 is busy, run `PORT=3001 npm run web`.
+
+**Leasing office: http://localhost:3000**
+
+- **Today:** what needs a person now, what's waiting on renters, money problems.
+- **Pipeline:** every renter from first question to move-in, as a board. Click a
+  name for their file: tour, application and screening, lease, move-in, rent, timeline.
+- **Available homes**, **Rent**, **Residents**.
+- **Reports:** overview, rent roll, who owes, leases ending, data problems.
+- **Connections:** the systems connected, and changes waiting to go back to them
+  (with an import file for systems that can't take changes by API).
+
+**Renter app: http://localhost:3000/renter**
+
+Pick a person to see their phone view: book a tour, apply, sign the lease, finish
+move-in steps, pay rent, set up autopay. Every step works and shows up on the staff
+side right away. Changes last until you stop the app.
+
+Payments, screening reports and messages are simulated: nothing is charged or sent.
 
 ## Layout
 
@@ -44,7 +63,16 @@ src/store.ts                  SQLite store (node:sqlite), sync runs, errors, wri
 src/validate.ts               per-entity checks before anything is stored
 src/product/reports.ts        rent roll, delinquency aging, expiring leases, data checks
 src/product/actions.ts        queue work orders and charges back to the owning system
-src/web.ts                    local web page (npm run web)
+src/ops/rules.ts              fees, screening criteria, NC deposit and late-fee limits, proration, lease packet
+src/ops/leasing.ts            the leasing-to-rent workflow: each step, what's next, balances, payments
+src/ops/store.ts, types.ts    households, charges, payments and timeline (SQLite)
+src/ops/seed.ts               made-up renters at every step
+src/web.ts                    the web app: routes and form actions (npm run web)
+src/web/ui.ts                 shared layout and the Hai look
+src/web/staff.ts, renter.ts   staff pages and renter pages
+src/web/reports.ts            report and connection pages
+public/fonts/                 Inter (SIL Open Font License)
+docs/MODULES.md               module map and build order
 src/demo-data.ts              loads the sample data for the demo and the web page
 mock/rentvine-mock.ts         local stand-in for Rentvine's API
 sample-data/                  fake Rentvine data and a sample report export with mapping.json
@@ -62,4 +90,9 @@ in `capabilities.write`. Register it in `src/registry.ts` and add tests against 
 - Rentvine connector is built from public docs and tested against a mock, not a live account yet.
 - Rentvine ledger reads only open charges; payments and work orders come next.
 - Every sync is a full pull. Change tracking is by content hash. Incremental pulls come later.
-- The web page shows sample data only and is read-only; it isn't wired to a real config yet.
+- The web app runs on sample data and keeps changes in memory; it isn't wired to a real config yet.
+- Payments, screening, e-signature and messages are simulated. Real ones need partners
+  (a payment processor, a screening company, an e-signature service), each with its own account.
+- The North Carolina rules in `src/ops/rules.ts` come from the statutes but need a
+  lawyer's review before real use.
+- No sign-in yet: anyone who opens the page sees every renter.

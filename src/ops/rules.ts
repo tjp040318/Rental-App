@@ -1,0 +1,164 @@
+// The rules the leasing workflow runs on: fees, written screening criteria, and
+// North Carolina limits. Pure functions, so they're easy to test and to change.
+// Sources for the NC numbers are in docs/MODULES.md. This is not legal advice:
+// have NC counsel confirm before real use.
+
+/** Every fee a renter can be charged, shown in full before they pay anything (FTC guidance on hidden fees). */
+export const FEES = {
+  applicationPerAdultCents: 5000,   // $50 per adult, paid when applying
+  adminCents: 15000,                // $150 one time, due before move-in
+  petFeeCents: 30000,               // $300 one time, non-refundable (NC G.S. 42-53 allows a reasonable pet fee)
+  monthly: [                        // required monthly fees, always shown with rent as one total
+    { label: 'Trash and recycling', cents: 1500 },
+    { label: 'Pest control', cents: 500 },
+  ],
+  cardFeeRate: 0.0295,              // card payments only; bank (ACH) payments are free
+};
+
+export const monthlyFeesCents = () => FEES.monthly.reduce((s, f) => s + f.cents, 0);
+export const fullMonthlyCents = (rentCents: number) => rentCents + monthlyFeesCents();
+export const cardFeeCents = (amountCents: number) => Math.round(amountCents * FEES.cardFeeRate);
+
+/** Written screening criteria. The same rules run for every applicant; overrides are logged with a reason. */
+export const CRITERIA = {
+  incomeMeets: 3,          // household monthly income at least 3x rent
+  incomeConditional: 2.5,  // 2.5x to 3x: approve with a guarantor or extra deposit
+  creditMeets: 650,
+  creditConditional: 600,
+  evictionLookbackYears: 5,
+};
+
+export const CRITERIA_TEXT = [
+  `Household income of at least ${CRITERIA.incomeMeets} times the monthly rent. Between ${CRITERIA.incomeConditional} and ${CRITERIA.incomeMeets} times, we can approve with a guarantor or an extra deposit.`,
+  `Credit score of ${CRITERIA.creditMeets} or higher. Between ${CRITERIA.creditConditional} and ${CRITERIA.creditMeets - 1}, we can approve with an extra deposit or a guarantor.`,
+  `No eviction judgment in the last ${CRITERIA.evictionLookbackYears} years.`,
+  'Every adult applies and is checked the same way. A guarantor is checked against the same income rule.',
+];
+
+export interface ScreeningInput {
+  rentCents: number;
+  monthlyIncomeCents: number;
+  creditScore: number;
+  evictionsInLookback: number;
+  hasGuarantor: boolean;
+}
+export type Decision = 'approve' | 'conditional' | 'deny';
+export interface ScreeningResult {
+  decision: Decision;
+  incomeRatio: number;
+  reasons: string[];         // plain words, one per criterion not fully met
+  conditions: string[];      // what would turn a conditional into an approval
+  usedCreditReport: boolean; // true whenever the decision rests even partly on the report
+}
+
+export function screen(i: ScreeningInput): ScreeningResult {
+  const ratio = i.rentCents > 0 ? Math.round((i.monthlyIncomeCents / i.rentCents) * 100) / 100 : 0;
+  const reasons: string[] = [];
+  let worst: Decision = 'approve';
+  const lower = (d: Decision) => { if (d === 'deny' || (d === 'conditional' && worst === 'approve')) worst = d; };
+
+  if (ratio < CRITERIA.incomeConditional) {
+    reasons.push(`Income is ${ratio} times the rent; the rule is ${CRITERIA.incomeMeets} times.`);
+    lower(i.hasGuarantor ? 'conditional' : 'deny');
+  } else if (ratio < CRITERIA.incomeMeets) {
+    reasons.push(`Income is ${ratio} times the rent; the rule is ${CRITERIA.incomeMeets} times.`);
+    lower('conditional');
+  }
+  if (i.creditScore < CRITERIA.creditConditional) {
+    reasons.push(`Credit score ${i.creditScore} is below ${CRITERIA.creditConditional}.`);
+    lower('deny');
+  } else if (i.creditScore < CRITERIA.creditMeets) {
+    reasons.push(`Credit score ${i.creditScore} is below ${CRITERIA.creditMeets}.`);
+    lower('conditional');
+  }
+  if (i.evictionsInLookback > 0) {
+    reasons.push(`Eviction judgment in the last ${CRITERIA.evictionLookbackYears} years.`);
+    lower('deny');
+  }
+  const conditions = worst === 'conditional' ? ['Add a guarantor who meets the income rule, or', 'Pay an extra deposit (total stays within the NC limit)'] : [];
+  return { decision: worst, incomeRatio: ratio, reasons, conditions, usedCreditReport: true };
+}
+
+/** Simulated screening report. Stands in for a real screening company; same inputs always give the same result. */
+export function simulatedReport(seed: string): { creditScore: number; evictionsInLookback: number } {
+  let h = 0;
+  for (const ch of seed.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return { creditScore: 600 + (h % 190), evictionsInLookback: 0 };
+}
+
+export const SCREENING_COMPANY = {
+  name: 'Sample Screening Co. (simulated)',
+  address: '100 Example Street, Raleigh, NC 27601',
+  phone: '(800) 555-0100',
+};
+
+/** FCRA adverse action notice. Required whenever a denial or a condition rests even partly on a consumer report. */
+export function adverseActionNotice(applicant: string, result: ScreeningResult, creditScore: number, date: string): string {
+  const action = result.decision === 'deny' ? 'we can\'t approve your application' : 'we can approve your application only with a condition (a guarantor or an extra deposit)';
+  return [
+    `Date: ${date}`,
+    `To: ${applicant}`,
+    `After reviewing your application, ${action}. This decision was based in whole or in part on information in a consumer report.`,
+    `The report came from ${SCREENING_COMPANY.name}, ${SCREENING_COMPANY.address}, ${SCREENING_COMPANY.phone}. The screening company did not make this decision and can't tell you why it was made.`,
+    `You have the right to a free copy of your report from the screening company if you ask within 60 days, and the right to dispute anything in it that is wrong or incomplete.`,
+    `Your credit score: ${creditScore} (scores range from 300 to 850). Key factors: ${result.reasons.join(' ')}`,
+  ].join('\n\n');
+}
+
+export type LeaseTerm = 'weekly' | 'month_to_month' | 'fixed';
+
+/** NC G.S. 42-51: deposit limit is 2 weeks' rent (week to week), 1.5 months (month to month), 2 months (longer terms). */
+export function ncDepositCapCents(term: LeaseTerm, monthlyRentCents: number): number {
+  if (term === 'weekly') return Math.round((monthlyRentCents * 12) / 52 * 2);
+  if (term === 'month_to_month') return Math.round(monthlyRentCents * 1.5);
+  return monthlyRentCents * 2;
+}
+
+/** NC G.S. 42-46: no late fee until rent is 5 days late; the fee can't be more than the greater of $15 or 5% of monthly rent. */
+export function ncLateFeeCapCents(monthlyRentCents: number): number {
+  return Math.max(1500, Math.round(monthlyRentCents * 0.05));
+}
+export const NC_LATE_FEE_GRACE_DAYS = 5;
+
+export function daysInMonth(isoDate: string): number {
+  const [y, m] = isoDate.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+/** Rent for the first partial month: monthly rent x days lived there / days in that month. */
+export function proratedRentCents(monthlyRentCents: number, moveIn: string): number {
+  const dim = daysInMonth(moveIn);
+  const day = Number(moveIn.slice(8, 10));
+  if (day === 1) return monthlyRentCents;
+  return Math.round((monthlyRentCents * (dim - day + 1)) / dim);
+}
+
+export function addMonths(isoDate: string, months: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + months, d));
+  return dt.toISOString().slice(0, 10);
+}
+export function addDays(isoDate: string, days: number): string {
+  const dt = new Date(isoDate + 'T00:00:00Z');
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+export interface Addendum { key: string; title: string; why: string }
+
+/** Rules pick the lease packet, so nothing gets missed by hand. */
+export function leasePacket(opts: { yearBuilt?: number; pets: number; vehicles: number }): Addendum[] {
+  const docs: Addendum[] = [
+    { key: 'lease', title: 'Lease agreement', why: 'Rent, dates, deposit, who lives here, and both sides\' duties.' },
+    { key: 'policies', title: 'Community policies', why: 'Quiet hours, guests, trash, shared spaces.' },
+    { key: 'utilities', title: 'Utilities and fees addendum', why: 'Who pays which utility, and every monthly fee in one place.' },
+    { key: 'insurance', title: 'Renters insurance addendum', why: 'Insurance is required; you choose the company (NC G.S. 42-46(l)).' },
+    { key: 'mold', title: 'Mold and moisture addendum', why: 'How to prevent and report leaks and mold.' },
+    { key: 'bedbug', title: 'Bed bug addendum', why: 'How to report and how treatment works.' },
+    { key: 'alarms', title: 'Smoke and carbon monoxide alarm form', why: 'Confirms the alarms work at move-in.' },
+  ];
+  if (opts.yearBuilt !== undefined && opts.yearBuilt < 1978) docs.push({ key: 'lead', title: 'Lead-based paint disclosure and EPA pamphlet', why: `Required by federal law because the building was built in ${opts.yearBuilt}, before 1978.` });
+  if (opts.pets > 0) docs.push({ key: 'pet', title: 'Pet addendum', why: 'Pet rules and the one-time pet fee.' });
+  if (opts.vehicles > 0) docs.push({ key: 'parking', title: 'Parking addendum', why: 'Parking spots and permits for your vehicles.' });
+  return docs;
+}
