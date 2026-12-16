@@ -1,7 +1,7 @@
 // Renter side: one page per household that always shows where they are and the
 // one thing to do next. Built for a phone.
 import type { WebContext } from './context.ts';
-import { esc, card, chip, form, button, field, input, select, stepper } from './ui.ts';
+import { esc, card, chip, form, button, field, input, select, overlay, icon } from './ui.ts';
 import { availability, balance, unitInfo, money, fmtDate, fmtWhen, tourKindLabel } from '../ops/leasing.ts';
 import { RENTER_STEPS } from '../ops/types.ts';
 import type { Household } from '../ops/types.ts';
@@ -83,8 +83,8 @@ export function renterHome(c: WebContext, h: Household): string {
   const first = h.name.split(' ')[0];
   const parts: string[] = [];
   const here = `/renter/${h.id}`;
-  parts.push(`<p class="hello">Hi ${esc(first)}</p><p class="muted" style="margin-top:0">${esc(info?.label ?? 'Looking for a home')}</p>`);
-  parts.push(stepper(RENTER_STEPS, STEP_INDEX[h.stage], { stopped: h.stage === 'denied' }));
+  const more: More[] = [];
+  parts.push(hero(h, first, info?.label));
 
   const b = balance(x, h);
   switch (h.stage) {
@@ -106,6 +106,7 @@ export function renterHome(c: WebContext, h: Household): string {
     }
     case 'applied':
       parts.push(nextCard('Application', 'We\'re reviewing it', `<p class="muted">Your screening is done and a manager is looking at it. You'll hear back within one business day by text and email.</p>`));
+      if (h.application) more.push({ id: 'application', icon: 'doc', title: 'Your application', sub: `Sent for ${info?.label.split(', ')[1]?.replace(/^unit/, 'Unit') ?? 'your home'}`, body: `<table class="lines"><tr><td>People</td><td class="num">${esc(h.application.applicants.map((p) => p.name).join(', '))}</td></tr><tr><td>Pets</td><td class="num">${esc(h.application.pets.map((p) => p.kind).join(', ') || 'None')}</td></tr><tr><td>Vehicles</td><td class="num">${h.application.vehicles}</td></tr><tr><td>Income check</td><td class="num">${h.application.incomeCheck === 'payroll_link' ? 'Payroll link' : 'Pay stubs'}</td></tr></table>` });
       break;
     case 'approved': {
       const cond = h.screening?.final?.decision === 'conditional';
@@ -121,13 +122,13 @@ export function renterHome(c: WebContext, h: Household): string {
       const unsigned = l.signers.filter((s) => s.role !== 'manager' && !s.signedAt);
       const pro = proratedRentCents(l.rentCents, l.startDate);
       const moveInCost = l.depositCents + pro + FEES.adminCents + (h.application?.pets.length ? FEES.petFeeCents : 0);
-      parts.push(nextCard('Next step', unsigned.length ? 'Review and sign your lease' : 'Signed. Waiting on the manager', unsigned.length ? `<p class="muted">Everyone on the lease signs here. ${unsigned.length > 1 || unsigned[0].name !== h.name ? `Still to sign: ${esc(unsigned.map((s) => s.name).join(', '))}.` : ''}</p>` : '<p class="muted">You\'re all set. We\'ll countersign and open your move-in checklist.</p>'));
-      parts.push(card(`<h3>Your lease at a glance</h3><table class="lines"><tr><td>Home</td><td class="num">${esc(info?.label ?? '')}</td></tr><tr><td>Dates</td><td class="num">${esc(fmtDate(l.startDate))} to ${esc(fmtDate(l.endDate))}</td></tr>
+      parts.push(nextCard('Next step', unsigned.length ? 'Review and sign your lease' : 'Signed. Waiting on the manager', unsigned.length ? `<p class="muted">Everyone on the lease signs here. ${unsigned.length > 1 || unsigned[0].name !== h.name ? `Still to sign: ${esc(unsigned.map((s) => s.name).join(', '))}.` : ''}</p><p class="small" style="margin:0"><a href="#s-costs">See what it costs</a> · <a href="#s-docs">Read the documents</a></p>` : '<p class="muted">You\'re all set. We\'ll countersign and open your move-in checklist.</p>'));
+      more.push({ id: 'costs', icon: 'pay', title: 'What it costs', sub: 'Every month, and before you get keys', value: money(moveInCost), body: `<h3>Every month</h3><table class="lines"><tr><td>Home</td><td class="num">${esc(info?.label ?? '')}</td></tr><tr><td>Dates</td><td class="num">${esc(fmtDate(l.startDate))} to ${esc(fmtDate(l.endDate))}</td></tr>
         <tr><td>Rent</td><td class="num">${money(l.rentCents)}</td></tr>${FEES.monthly.map((f) => `<tr><td>${esc(f.label)}</td><td class="num">${money(f.cents)}</td></tr>`).join('')}<tr class="total"><td>Every month, all in</td><td class="num">${money(fullMonthlyCents(l.rentCents))}</td></tr></table>
         <h3 style="margin-top:16px">Due before you get keys</h3><table class="lines"><tr><td>Security deposit (you get it back, minus any damage, within 30 days of moving out)</td><td class="num">${money(l.depositCents)}</td></tr>
         <tr><td>First month's rent${pro !== l.rentCents ? `, only the days you live there in ${esc(fmtDate(l.startDate).split(' ')[0])}` : ''}</td><td class="num">${money(pro)}</td></tr><tr><td>Admin fee (one time)</td><td class="num">${money(FEES.adminCents)}</td></tr>
-        ${h.application?.pets.length ? `<tr><td>Pet fee (one time)</td><td class="num">${money(FEES.petFeeCents)}</td></tr>` : ''}<tr class="total"><td>Total</td><td class="num">${money(moveInCost)}</td></tr></table>`));
-      parts.push(card(`<h3>Documents (${l.packet.length})</h3><ul class="checklist">${l.packet.map((d) => `<li><strong>${esc(d.title)}</strong><div class="small muted">${esc(d.why)}</div></li>`).join('')}</ul><p class="small dim">Sample documents. Real lease text would come from the operator's own templates.</p>`));
+        ${h.application?.pets.length ? `<tr><td>Pet fee (one time)</td><td class="num">${money(FEES.petFeeCents)}</td></tr>` : ''}<tr class="total"><td>Total</td><td class="num">${money(moveInCost)}</td></tr></table>` });
+      more.push(leaseSheet(h, info?.label ?? ''), docsSheet(h));
       if (unsigned.length) parts.push(card(`<h3>Sign</h3>${form('sign', h.id, here, `${field('Who is signing', select('signer', unsigned.map((s): [string, string] => [s.name, s.name])))}${field('Type your full name', input('typed', { required: true }))}
         <label class="check"><input type="checkbox" name="agree" value="yes"><span class="small">I've read the lease and the documents above, and I agree to sign electronically.</span></label>${button('Sign lease', 'primary', 'style="width:100%;justify-content:center"')}`)}`));
       break;
@@ -140,6 +141,7 @@ export function renterHome(c: WebContext, h: Household): string {
         const i = item(key);
         return `<li><div class="checkrow"><span class="tick${i.doneAt ? ' on' : ''}">${i.doneAt ? '✓' : ''}</span><strong>${esc(i.label)}</strong></div>${i.doneAt ? `<div class="small muted" style="margin-left:32px">${esc(i.detail ?? 'Done')}</div>` : `<div style="margin:8px 0 0 32px">${body}</div>`}</li>`;
       };
+      more.push(leaseSheet(h, info?.label ?? ''), docsSheet(h));
       parts.push(card(`<ul class="checklist">
         ${row('funds', `${payBox(h, b.owedCents, here)}`)}
         ${row('insurance', form('item', h.id, here, `<input type="hidden" name="key" value="insurance">${field('Insurance company and policy number', input('detail', { placeholder: 'e.g. Example Mutual, policy 12345' }))}<p class="small muted" style="margin-top:-6px">Any company is fine. Coverage needs to start by move-in day.</p>${button('Add insurance', 'secondary')}`))}
@@ -151,18 +153,55 @@ export function renterHome(c: WebContext, h: Household): string {
     }
     case 'resident': {
       parts.push(nextCard(b.owedCents ? 'Balance due' : 'You\'re all paid up', b.owedCents ? money(b.owedCents) : 'Nothing due', b.owedCents ? payBox(h, b.owedCents, here) : `<p class="muted">Rent is due on the 1st. ${h.autopay?.on ? 'Autopay will pay it.' : 'Turn on autopay so you never think about it.'}</p>`));
-      if (b.lines.length) parts.push(card(`<h3>What's open</h3><table class="lines">${b.lines.map((l) => `<tr><td>${esc(fmtDate(l.date))} · ${esc(l.description)}</td><td class="num">${money(l.openCents)}</td></tr>`).join('')}${b.paidHereCents ? `<tr><td>Paid here</td><td class="num">-${money(b.paidHereCents)}</td></tr>` : ''}<tr class="total"><td>Balance</td><td class="num">${money(b.owedCents)}</td></tr></table>`));
-      parts.push(card(`<h3>Autopay</h3>${h.autopay?.on ? `<p class="muted" style="margin-top:0">On: pays your rent on the 1st by ${h.autopay.method === 'bank' ? 'bank transfer (free)' : 'card'}.</p>${form('autopay', h.id, here, `<input type="hidden" name="on" value="no">${button('Turn off', 'secondary')}`)}` :
-        `<p class="muted" style="margin-top:0">Pays your rent on the 1st. You'll get a reminder 3 days before.</p>${form('autopay', h.id, here, `<input type="hidden" name="on" value="yes">${radios('method', [['bank', 'Bank transfer: free'], ['card', `Card: ${(FEES.cardFeeRate * 100).toFixed(2)}% fee each month`]], 'bank')}${button('Turn on autopay')}`)}`}`));
+      more.push({ id: 'balance', icon: 'pay', title: 'Your balance', sub: b.owedCents ? 'What makes up what you owe' : 'Nothing open right now', value: money(b.owedCents), body: `${b.lines.length ? `<table class="lines">${b.lines.map((l) => `<tr><td>${esc(fmtDate(l.date))} · ${esc(l.description)}</td><td class="num">${money(l.openCents)}</td></tr>`).join('')}${b.paidHereCents ? `<tr><td>Paid here</td><td class="num">-${money(b.paidHereCents)}</td></tr>` : ''}<tr class="total"><td>Balance</td><td class="num">${money(b.owedCents)}</td></tr></table>` : '<p class="muted">You\'re all paid up.</p>'}${b.owedCents ? `<div style="margin-top:14px">${payBox(h, b.owedCents, here)}</div>` : ''}` });
+      more.push({ id: 'autopay', icon: 'today', title: 'Autopay', sub: h.autopay?.on ? `Pays rent on the 1st by ${h.autopay.method === 'bank' ? 'bank transfer' : 'card'}` : 'Off. Turn it on and never think about rent', value: h.autopay?.on ? 'On' : 'Off', body: `${h.autopay?.on ? `<p class="muted" style="margin-top:0">On: pays your rent on the 1st by ${h.autopay.method === 'bank' ? 'bank transfer (free)' : 'card'}.</p>${form('autopay', h.id, here, `<input type="hidden" name="on" value="no">${button('Turn off', 'secondary')}`)}` :
+        `<p class="muted" style="margin-top:0">Pays your rent on the 1st. You'll get a reminder 3 days before.</p>${form('autopay', h.id, here, `<input type="hidden" name="on" value="yes">${radios('method', [['bank', 'Bank transfer: free'], ['card', `Card: ${(FEES.cardFeeRate * 100).toFixed(2)}% fee each month`]], 'bank')}${button('Turn on autopay')}`)}`}` });
       const pays = x.ops.payments(h.id);
-      if (pays.length) parts.push(card(`<h3>Payments</h3><table class="lines">${pays.slice().reverse().map((p) => `<tr><td>${esc(fmtWhen(p.at))} · ${p.method === 'bank' ? 'Bank' : 'Card'}${p.status === 'processing' ? ' <span class="chip gray">Processing</span>' : ''}</td><td class="num">${money(p.amountCents + p.feeCents)}</td></tr>`).join('')}</table>`));
+      more.push({ id: 'payments', icon: 'accounting', title: 'Payment history', sub: pays.length ? `${pays.length} payment${pays.length > 1 ? 's' : ''} made here` : 'Payments you make here show up here', body: pays.length ? `<table class="lines">${pays.slice().reverse().map((p) => `<tr><td>${esc(fmtWhen(p.at))} · ${p.method === 'bank' ? 'Bank' : 'Card'}${p.status === 'processing' ? ' <span class="chip gray">Processing</span>' : ''}</td><td class="num">${money(p.amountCents + p.feeCents)}</td></tr>`).join('')}</table>` : '<p class="muted">No payments yet.</p>' });
+      if (h.lease) more.push(leaseSheet(h, info?.label ?? ''), docsSheet(h));
       parts.push(repairsCard(c, h));
       break;
     }
     case 'lost':
       parts.push(card('<p class="muted" style="margin:0">This search is closed. Find a home any time to start again.</p><a class="btn secondary" href="/renter/homes">Find a home</a>'));
   }
-  return parts.join('');
+  if (info && !['resident', 'lost'].includes(h.stage)) more.push({ id: 'home', icon: 'homes', title: 'Your home', sub: info.label, value: `${money(fullMonthlyCents(h.lease?.rentCents ?? info.rentCents))}/mo`, body: `<table class="lines"><tr><td>Home</td><td class="num">${esc(info.label)}</td></tr><tr><td>Rent</td><td class="num">${money(h.lease?.rentCents ?? info.rentCents)}</td></tr>${FEES.monthly.map((f) => `<tr><td>${esc(f.label)}</td><td class="num">${money(f.cents)}</td></tr>`).join('')}<tr class="total"><td>Every month, all in</td><td class="num">${money(fullMonthlyCents(h.lease?.rentCents ?? info.rentCents))}</td></tr></table><p class="small muted">The price you see is the price you pay. No fees show up later.</p>` });
+  if (['inquiry', 'tour_booked', 'toured', 'applied', 'denied'].includes(h.stage)) more.push({ id: 'rules', icon: 'doc', title: 'How we decide', sub: 'The same written rules for everyone', body: `<ul class="small">${CRITERIA_TEXT.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` });
+  more.push({ id: 'timeline', icon: 'today', title: 'Everything so far', sub: 'Your history with us, newest first', body: `<ul class="timeline">${x.ops.events(h.id).filter((e) => e.who !== 'staff').reverse().map((e) => `<li class="${e.who}"><div class="when">${esc(fmtWhen(e.at))}</div><div class="what">${esc(e.text)}</div></li>`).join('')}</ul>` });
+  const rows = more.map((m) => `<a class="row" href="#s-${m.id}"><span class="rico">${icon(m.icon, 18)}</span><div style="min-width:0"><div class="t">${esc(m.title)}</div><div class="d">${esc(m.sub)}</div></div>${m.value ? `<span class="v">${esc(m.value)}</span>` : ''}${icon('chevron', 16)}</a>`).join('');
+  return `${parts.join('')}<h2>${h.stage === 'resident' ? 'Your home' : 'Everything about your move'}</h2><div class="rows">${rows}</div>${more.map((m) => overlay(`s-${m.id}`, m.title, m.body, 'sheet')).join('')}`;
+}
+
+interface More { id: string; icon: string; title: string; sub: string; value?: string; body: string }
+
+/** The hero card: who you are, which home, and how far along you are. */
+function hero(h: Household, first: string, where: string | undefined): string {
+  const n = RENTER_STEPS.length;
+  const i = STEP_INDEX[h.stage];
+  const stopped = h.stage === 'denied' || h.stage === 'lost';
+  const done = h.stage === 'resident';
+  const pct = done ? 100 : Math.round(((i + 0.5) / n) * 100);
+  const eyebrow = done ? 'Welcome home' : stopped ? 'Your search' : i >= 4 ? 'Almost home' : 'Your move';
+  return `<section class="hero${stopped ? ' stopped' : ''}"><div class="eyebrow">${esc(eyebrow)}</div><h1>Hi ${esc(first)}</h1><div class="where">${esc(where?.replace(', unit', ', Unit') ?? 'Looking for a home')}</div>
+    <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${done ? n : i}"><span style="width:${pct}%"></span></div>
+    <div class="barlabel"><span><strong>${esc(done ? 'Living here' : stopped ? (h.stage === 'denied' ? 'Not approved' : 'Search closed') : RENTER_STEPS[i])}</strong>${done || stopped ? '' : ` · next: ${esc(RENTER_STEPS[i + 1] ?? 'Pay rent')}`}</span><span>${done ? 'All set' : `Step ${i + 1} of ${n}`}</span></div></section>`;
+}
+
+function leaseSheet(h: Household, label: string): More {
+  const l = h.lease!;
+  return { id: 'lease', icon: 'doc', title: 'Your lease', sub: `${fmtDate(l.startDate)}${l.endDate ? ` to ${fmtDate(l.endDate)}` : ', month to month'}`, body: `<table class="lines"><tr><td>Home</td><td class="num">${esc(label)}</td></tr><tr><td>Dates</td><td class="num">${esc(fmtDate(l.startDate))}${l.endDate ? ` to ${esc(fmtDate(l.endDate))}` : ''}</td></tr><tr><td>Rent</td><td class="num">${money(l.rentCents)}</td></tr><tr><td>Security deposit</td><td class="num">${money(l.depositCents)}</td></tr><tr><td>Signed by</td><td class="num">${esc(l.signers.filter((s) => s.signedAt).map((s) => s.name).join(', ') || 'Nobody yet')}</td></tr></table>` };
+}
+
+function docsSheet(h: Household): More {
+  const l = h.lease!;
+  return { id: 'docs', icon: 'doc', title: 'Documents', sub: `${l.packet.length} documents with your lease`, value: String(l.packet.length), body: `<ul class="checklist">${l.packet.map((d) => `<li><strong>${esc(d.title)}</strong><div class="small muted">${esc(d.why)}</div></li>`).join('')}</ul><p class="small dim">Sample documents. Real lease text would come from the operator's own templates.</p>` };
+}
+
+/** The bottom bar on a resident's phone: home, pay, repairs and lease, one tap each. */
+export function residentBar(h: Household, on: 'home' | 'repairs'): string {
+  if (h.stage !== 'resident') return '';
+  const a = (href: string, ico: string, label: string, active = false) => `<a href="${href}"${active ? ' class="on" aria-current="page"' : ''}>${icon(ico, 20)}<span>${label}</span></a>`;
+  return `<nav class="tabbar" aria-label="Resident menu">${a(`/renter/${h.id}`, 'homes', 'Home', on === 'home')}${a(`/renter/${h.id}#s-balance`, 'pay', 'Pay')}${a(`/renter/${h.id}/repairs/new`, 'work', 'Repairs', on === 'repairs')}${a(`/renter/${h.id}#s-lease`, 'doc', 'Lease')}</nav>`;
 }
 
 function payBox(h: Household, owed: number, back: string): string {

@@ -201,8 +201,23 @@ Payments, screening reports and messages are simulated. Nothing is charged or se
 
 ## Look and feel
 
-The styling follows Tucker's Hai apps (Hai-Trust and Haiyus): warm paper background,
-white cards, teal as the one accent color, Inter served from the app, hairline borders,
-a light left rail with the active page marked by a teal edge. Gold is kept only for
-anything an AI wrote, as in the Hai apps. "HaiRent" is a working name, set in one place
-(`src/web/ui.ts`).
+The styling follows Tucker's Hai apps (Hai-Trust and Haiyus): warm paper background
+(#F2F1EC), white cards with a soft long shadow, teal (#0F766E) as the one accent color,
+Inter for text and Instrument Serif for headlines, both served from the app so nothing
+loads from the internet. Gold is kept only for anything an AI wrote, as in the Hai apps.
+"HaiRent" is a working name, set in one place (`src/web/ui.ts`).
+
+Version 2 (round 6) answers "show everything, but don't overwhelm" with four layers:
+
+1. **Glance:** a serif headline, four key numbers, and what needs you.
+2. **Tabs:** each area splits into tabs (Today: Needs you, Waiting on renters,
+   Maintenance, Money. Accounting: Receivables, Payments, Late fees, Ledgers, Deposits,
+   Month-end close). Every tab is its own address, so it can be bookmarked or shared.
+3. **Side panel:** click a person anywhere and their whole file slides in from the right
+   with its own tabs, and the next step can be done there. Forms come back to the panel.
+4. **Pop-ups and sheets:** the deepest detail (one resident's ledger; on the phone, the
+   costs, lease and documents) opens on top and closes with Escape.
+
+The navigation is dark (#0E1A19) with a search box (Command K). Nothing needs
+JavaScript to work: tabs, panels and sheets are plain links. A few lines of script
+add the keyboard shortcuts only.

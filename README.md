@@ -34,16 +34,26 @@ on your own computer. If port 3000 is busy, run `PORT=3001 npm run web`.
 
 **Leasing office: http://localhost:3000**
 
-- **Today:** what needs a person now, what's waiting on renters, money problems.
-- **Pipeline:** every renter from first question to move-in, as a board. Click a
-  name for their file: tour, application and screening, lease, move-in, rent, timeline.
-- **Available homes**, **Rent**, **Residents**.
-- **Work orders:** the maintenance board. New requests, emergencies, vendors who
-  haven't accepted, invoices over the limit and late jobs come first. Click one to
-  assign it, book a visit, approve an invoice or close it.
+The staff side is built in layers, so everything is there without crowding the screen:
+a glance (key numbers and what needs you), tabs, a side panel with one person's whole
+file, and pop-ups for the deepest detail. Press Command K (Control K on Windows) on
+any page to search people, homes and repair jobs. Escape closes whatever is open.
+
+- **Today:** a greeting, the key numbers, then tabs: Needs you, Waiting on renters,
+  Maintenance and Money. Click a person to open their file in a side panel (Overview,
+  Application, Lease, Money, Activity) and take the next step right there.
+- **Leasing:** every renter from first question to move-in, as a board. Click a card
+  for the side panel; "Open the full file" has every form.
+- **Residents** (with Rent and balances), **Homes**.
+- **Maintenance:** the work order board. New requests, emergencies, vendors who
+  haven't accepted, invoices over the limit and late jobs come first.
+- **Accounting:** rent each month, who owes and for how long, payments taken here and
+  whether they went back to their system, late fees that break NC rules, every
+  resident's ledger (opens in a pop-up), deposits, and a month-end close checklist
+  that checks your data live. Bank, bills and owner statements are marked as not
+  connected yet.
 - **Reports:** overview, rent roll, who owes, leases ending, data problems.
-- **Connections:** the systems connected, and changes waiting to go back to them
-  (with an import file for systems that can't take changes by API).
+- **Setup:** connections (and changes waiting to go back to them) and users and roles.
 
 **View as:** the menu at the bottom left switches between made-up staff (owner,
 regional manager, property manager, leasing agent, accountant, maintenance supervisor,
@@ -53,7 +63,11 @@ Plumbing or Polar Air HVAC (vendors) to accept a job, book it and send an invoic
 
 **Resident portal: http://localhost:3000/renter**
 
-Pick a person to see their phone view: book a tour, apply, sign the lease, finish
+Pick a person to see their phone view. A dark card on top shows where they are on the
+path (tour, apply, decision, sign, move in, pay rent) and the one next step comes
+right under it. Everything else (costs, lease, documents, balance, autopay, history)
+is a row that opens a sheet from the bottom. Residents get a menu bar at the bottom:
+Home, Pay, Repairs, Lease. Book a tour, apply, sign the lease, finish
 move-in steps, pay rent, set up autopay, report a repair and confirm it's fixed. Every step works and shows up on the staff
 side right away. Changes last until you stop the app.
 
@@ -79,12 +93,14 @@ src/ops/seed.ts               made-up renters at every step
 src/ops/maintenance.ts        work orders: report, emergency path, assign, schedule, parts, finish, invoices, confirm
 src/web.ts                    the web app: routes and form actions (npm run web)
 src/web/ui.ts                 shared layout and the Hai look
-src/web/staff.ts, renter.ts   staff pages and renter pages
+src/web/staff.ts, renter.ts   staff pages (Today, pipeline, side panel) and renter pages (hero, sheets)
+src/web/accounting.ts         Accounting area: overview, receivables, payments, late fees, ledgers, deposits, close
+src/web/search.ts             search (Command K)
 src/web/reports.ts            report and connection pages
 src/web/people.ts             users and roles page, View as menu
 src/web/work.ts               maintenance board, technician and vendor views, work order page, resident repair pages
 src/auth/roles.ts             roles, permissions, property limits, demo staff
-public/fonts/                 Inter (SIL Open Font License)
+public/fonts/                 Inter and Instrument Serif (SIL Open Font License), served from the app
 docs/MODULES.md               module map and build order
 src/demo-data.ts              loads the sample data for the demo and the web page
 mock/rentvine-mock.ts         local stand-in for Rentvine's API

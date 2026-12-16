@@ -1,32 +1,124 @@
 // Staff side: what needs doing today, the leasing pipeline, each household's file,
 // available homes, rent, and residents.
 import type { WebContext } from './context.ts';
-import { can, households, homes, feeIssues, seesPropName, userOf } from './context.ts';
+import { can, households, homes, feeIssues, seesPropName, userOf, seesHousehold } from './context.ts';
 import { whoCan } from '../auth/roles.ts';
-import { esc, card, chip, stat, table, form, button, field, input, select, stepper, APP_NAME } from './ui.ts';
+import { esc, card, chip, stat, table, form, button, field, input, select, stepper, APP_NAME, tabs, drawer, avatar, icon } from './ui.ts';
 import {
   availability, nextStep, balance, lateFeeIssues, unitInfo, money, fmtDate, fmtWhen, tourKindLabel, leaseDraft, systemName,
 } from '../ops/leasing.ts';
 import type { Todo } from '../ops/leasing.ts';
 import { PIPELINE, RENTER_STEPS } from '../ops/types.ts';
 import type { Household, Stage } from '../ops/types.ts';
-import { CRITERIA_TEXT, FEES, ncLateFeeCapCents } from '../ops/rules.ts';
+import { CRITERIA_TEXT, FEES, ncLateFeeCapCents, fullMonthlyCents } from '../ops/rules.ts';
 import { householdRepairs, workAlerts } from './work.ts';
 import { rentRoll } from '../product/reports.ts';
 import type { Unit } from '../model.ts';
 
 const urgencyChip = (u: Todo['urgency']) => u === 'now' ? chip('Now', 'bad') : u === 'today' ? chip('Today', 'warn') : chip('Soon', 'gray');
 
-function todoList(todos: Todo[], empty: string): string {
-  if (!todos.length) return `<p class="empty">${esc(empty)}</p>`;
-  return `<div class="list">${todos.map((t) => `<a class="todo" href="${t.href}">${urgencyChip(t.urgency)}<div><div class="t">${esc(t.title)}</div><div class="d">${esc(t.detail)}</div></div><span class="go">Open →</span></a>`).join('')}</div>`;
-}
-
 const ORDER = { now: 0, today: 1, soon: 2 } as const;
 
-export function todayPage(c: WebContext): string {
+/** Where a household sits on the renter's path, as a thin track (used in the side panel). */
+function track(h: Household): string {
+  const i = STEP_INDEX[h.stage];
+  const n = RENTER_STEPS.length;
+  const stopped = h.stage === 'denied' || h.stage === 'lost';
+  const label = h.stage === 'resident' ? 'Living here, paying rent' : stopped ? (h.stage === 'denied' ? 'Application denied' : 'Lead closed') : RENTER_STEPS[i];
+  return `<div class="track${stopped ? ' stopped' : ''}">${RENTER_STEPS.map((_, k) => `<span class="${k < i || h.stage === 'resident' ? 'done' : k === i ? 'now' : ''}"></span>`).join('')}</div>
+    <div class="tracklabel"><span>${esc(label)}</span><span>${h.stage === 'resident' ? 'Every step done' : `Step ${i + 1} of ${n}`}</span></div>`;
+}
+
+const STAGE_CHIP: Record<Stage, [string, 'teal' | 'good' | 'warn' | 'bad' | 'gray' | 'indigo']> = {
+  inquiry: ['New lead', 'teal'], tour_booked: ['Tour booked', 'teal'], toured: ['Toured', 'teal'], applied: ['Applied', 'indigo'], approved: ['Approved', 'good'],
+  lease_sent: ['Lease out', 'indigo'], moving_in: ['Moving in', 'good'], resident: ['Resident', 'good'], denied: ['Denied', 'bad'], lost: ['Closed', 'gray'],
+};
+
+/** Adds the side-panel parameters to a page address. */
+export function openHref(base: string, id: string, ptab = 'overview'): string {
+  return `${base}${base.includes('?') ? '&' : '?'}open=${id}${ptab === 'overview' ? '' : `&ptab=${ptab}`}`;
+}
+
+/** The side panel for one household: everything about them in tabs, with the next step on top. */
+export function householdDrawer(c: WebContext, h: Household, base: string, ptab: string): string {
   const { x } = c;
-  const hs = can(c, 'leasing.view') ? households(c) : [];
+  const info = unitInfo(x, h.unitId);
+  const t = nextStep(x, h);
+  const here = openHref(base, h.id, ptab);
+  const showMoney = can(c, 'money.view') && (h.stage === 'resident' || h.stage === 'moving_in');
+  const list: { key: string; label: string; show: boolean }[] = [
+    { key: 'overview', label: 'Overview', show: true },
+    { key: 'application', label: 'Application', show: !!h.application },
+    { key: 'lease', label: 'Lease', show: !!h.lease },
+    { key: 'money', label: 'Money', show: showMoney },
+    { key: 'activity', label: 'Activity', show: true },
+  ];
+  const visible = list.filter((l) => l.show);
+  const active = visible.some((l) => l.key === ptab) ? ptab : 'overview';
+  const fact = (label: string, value: string) => value ? `<div><dt>${esc(label)}</dt><dd>${value}</dd></div>` : '';
+  let body = '';
+  if (active === 'overview') {
+    const work = can(c, 'leasing.work');
+    const quick = [
+      work && !h.repliedAt && ['inquiry', 'tour_booked'].includes(h.stage) ? form('reply', h.id, here, button('Send reply with tour times')) : '',
+      work && h.stage === 'tour_booked' ? form('tour_done', h.id, here, button('They toured')) : '',
+      work && h.stage === 'tour_booked' ? form('no_show', h.id, here, button('They didn\'t show', 'secondary')) : '',
+      h.stage === 'lease_sent' && h.lease?.signers.every((s) => s.role === 'manager' || s.signedAt) && can(c, 'lease.countersign') ? form('countersign', h.id, here, button('Countersign and open move-in')) : '',
+      h.stage === 'moving_in' && h.moveIn?.every((i) => i.who !== 'renter' || i.doneAt) && can(c, 'keys') ? form('keys', h.id, here, button('Hand over keys')) : '',
+    ].filter(Boolean).join('');
+    const b = showMoney ? balance(x, h) : undefined;
+    body = `${t ? card(`<div class="eyebrow" style="color:var(--accent)">Next step · ${t.who === 'staff' ? 'yours' : 'theirs'}</div><h3 style="font-size:16px">${esc(t.title)}</h3><p class="muted" style="margin:0">${esc(t.detail)}</p>${quick ? `<div class="btnrow">${quick}</div>` : ''}`, 'next') : ''}
+      ${card(`<dl class="facts">${fact('Home', esc(info?.label ?? 'Not picked yet'))}${fact('Every month, all in', info ? esc(money(fullMonthlyCents(h.lease?.rentCents ?? info.rentCents))) : '')}
+        ${fact('Email', esc(h.email ?? ''))}${fact('Phone', esc(h.phone ?? ''))}${fact('Came from', esc(h.source))}${fact('Wants to move in', h.desiredMoveIn ? esc(fmtDate(h.desiredMoveIn)) : '')}
+        ${fact('Tour', h.tour ? `${esc(tourKindLabel(h.tour.kind))}, ${esc(fmtWhen(h.tour.at))}` : '')}${fact('Move-in', h.lease ? esc(fmtDate(h.lease.startDate)) : '')}
+        ${b ? fact('Owes', b.owedCents ? `<strong>${esc(money(b.owedCents))}</strong>` : '$0.00') : ''}${showMoney ? fact('Autopay', h.autopay?.on ? 'On' : 'Off') : ''}</dl>`)}
+      ${h.moveIn ? card(`<h3>Move-in checklist</h3><ul class="checklist">${h.moveIn.map((i) => `<li><div class="checkrow"><span class="tick${i.doneAt ? ' on' : ''}">${i.doneAt ? '✓' : ''}</span><span>${esc(i.label)} <span class="dim small">${i.who === 'staff' ? 'office' : 'renter'}</span></span></div></li>`).join('')}</ul>`) : ''}`;
+  } else if (active === 'application' && h.application && h.screening) {
+    const a = h.application, s = h.screening;
+    const words = { approve: ['Meets every rule', 'good'], conditional: ['Meets the rules with a condition', 'warn'], deny: ['Doesn\'t meet the rules', 'bad'] }[s.decision] as [string, 'good' | 'warn' | 'bad'];
+    const details = can(c, 'screening.details');
+    body = card(`<dl class="facts">${fact('People', esc(a.applicants.map((p) => p.name).join(', ')))}${fact('Result', chip(words[0], words[1]))}
+      ${details ? fact('Income', `${esc(money(a.monthlyIncomeCents))} a month`) + fact('Income vs rent', `${s.incomeRatio} times`) + fact('Credit', String(s.creditScore)) + fact('Evictions', s.evictionsInLookback ? `${s.evictionsInLookback} in 5 years` : 'None in 5 years') : fact('Details', '<span class="small muted">Shown only to people who decide applications</span>')}
+      ${fact('Pets', esc(a.pets.length ? a.pets.map((p) => p.kind).join(', ') : 'None'))}${fact('Vehicles', String(a.vehicles))}
+      ${s.final ? fact('Decision', esc({ approve: 'Approved', conditional: 'Approved with a condition', deny: 'Denied' }[s.final.decision]) + ` by ${esc(s.final.by)}`) : ''}</dl>`)
+      + (h.stage === 'applied' && s.needsReview ? `<p class="note">${can(c, 'screening.decide') ? `This one needs your decision. <a href="/leasing/${h.id}">Decide in the full file →</a>` : `Waiting on a ${esc(whoCan('screening.decide'))} to decide.`}</p>` : '');
+  } else if (active === 'lease' && h.lease) {
+    const l = h.lease;
+    body = card(`<dl class="facts">${fact('Dates', `${esc(fmtDate(l.startDate))}${l.endDate ? ` to ${esc(fmtDate(l.endDate))}` : ', month to month'}`)}${fact('Rent', esc(money(l.rentCents)))}${fact('Deposit', esc(money(l.depositCents)))}${fact('Every month, all in', esc(money(fullMonthlyCents(l.rentCents))))}</dl>`)
+      + card(`<h3>Signatures</h3><ul class="checklist">${l.signers.map((s) => `<li><div class="checkrow"><span class="tick${s.signedAt ? ' on' : ''}">${s.signedAt ? '✓' : ''}</span><span>${esc(s.name)}</span><span class="small muted" style="margin-left:auto">${s.signedAt ? `signed ${esc(fmtWhen(s.signedAt))}` : 'waiting'}</span></div></li>`).join('')}</ul>`)
+      + card(`<h3>Documents (${l.packet.length})</h3><ul class="checklist">${l.packet.map((d) => `<li><strong>${esc(d.title)}</strong><div class="small muted">${esc(d.why)}</div></li>`).join('')}</ul>`);
+  } else if (active === 'money') {
+    const b = balance(x, h);
+    const pays = x.ops.payments(h.id);
+    body = card(`<h3>What's open</h3>${b.lines.length ? `<table class="lines">${b.lines.map((l) => `<tr><td>${esc(fmtDate(l.date))} · ${esc(l.description)}</td><td class="num">${esc(money(l.openCents))}</td></tr>`).join('')}${b.paidHereCents ? `<tr><td>Paid here</td><td class="num">-${esc(money(b.paidHereCents))}</td></tr>` : ''}<tr class="total"><td>Balance</td><td class="num">${esc(money(b.owedCents))}</td></tr></table>` : '<p class="muted" style="margin:0">Nothing open.</p>'}`)
+      + card(`<h3>Payments</h3>${pays.length ? `<table class="lines">${pays.slice().reverse().map((p) => `<tr><td>${esc(fmtWhen(p.at))} · ${p.method === 'bank' ? 'Bank' : 'Card'}</td><td class="num">${esc(money(p.amountCents))}</td></tr>`).join('')}</table>` : '<p class="muted" style="margin:0">No payments made here yet.</p>'}`);
+  } else {
+    body = card(timeline(c, h));
+  }
+  const foot = [
+    can(c, 'leasing.view') || can(c, 'money.view') ? `<a class="btn primary" href="/leasing/${h.id}">Open the full file</a>` : '',
+    `<a class="btn secondary" href="/renter/${h.id}">See their view</a>`,
+  ].join('');
+  const [cl, tone] = STAGE_CHIP[h.stage];
+  return drawer({ close: base, eyebrow: info?.property.name ?? 'Household', title: h.name, sub: `${chip(cl, tone)} <span class="muted small">${esc(info?.label.split(', ').slice(1).join(', ').replace(/^unit/, 'Unit') ?? 'No home picked')}</span>`,
+    head: track(h), tabs: tabs(visible.map((v) => ({ label: v.label, href: openHref(base, h.id, v.key), on: v.key === active })), 'small'), body, foot });
+}
+
+/** Renders a queue of to-dos. Rows about a household open its side panel on this page. */
+function queue(c: WebContext, todos: Todo[], base: string, openId: string | undefined, empty: string): string {
+  if (!todos.length) return `<p class="empty">${esc(empty)}</p>`;
+  return `<div class="queue">${todos.map((t) => {
+    const h = t.householdId ? c.x.ops.get(t.householdId) : undefined;
+    const href = h && (can(c, 'leasing.view') || can(c, 'money.view')) ? openHref(base, h.id) : t.href;
+    const where = h ? unitInfo(c.x, h.unitId)?.label.replace(', unit', ' ') ?? '' : '';
+    return `<a class="q${h && h.id === openId ? ' on' : ''}" href="${esc(href)}">${avatar(h?.name ?? t.title)}<div style="min-width:0"><div class="t">${esc(t.title)}</div><div class="d">${esc(t.detail)}</div></div><div class="m">${urgencyChip(t.urgency)}${where ? `<div style="margin-top:4px">${esc(where)}</div>` : ''}</div>${icon('chevron', 16)}</a>`;
+  }).join('')}</div>`;
+}
+
+export function todayPage(c: WebContext, url: URL): { body: string; panel: string; title: string; sub: string } {
+  const { x } = c;
+  const leasing = can(c, 'leasing.view');
+  const hs = leasing ? households(c) : [];
   const money_ = can(c, 'money.view');
   const todos = hs.map((h) => nextStep(x, h)).filter((t): t is Todo => !!t).sort((a, b) => ORDER[a.urgency] - ORDER[b.urgency]);
   // A decision or countersignature only shows as "yours" to someone who can do it.
@@ -39,33 +131,62 @@ export function todayPage(c: WebContext): string {
   const occ = rr.length ? Math.round((rr.filter((r) => r.status.startsWith('occupied')).length / rr.length) * 100) : 0;
   const open = homes(c).filter((a) => !a.heldBy);
   const decide = hs.filter((h) => h.stage === 'applied' && h.screening?.needsReview).length;
-
   const repairs = workAlerts(c);
-  const alerts: string[] = [];
-  if (fees.length) alerts.push(`<a class="todo" href="/rent">${chip('Fix', 'bad')}<div><div class="t">${fees.length === 1 ? 'A late fee breaks' : `${fees.length} late fees break`} North Carolina's rules</div><div class="d">${esc(fees.map((f) => `${f.residents}, ${money(f.feeCents)}`).join('; '))}. The limit is the greater of $15 or 5% of rent.</div></div><span class="go">Open →</span></a>`);
-  if (owed.length) alerts.push(`<a class="todo" href="/rent">${chip('Rent', 'warn')}<div><div class="t">${owed.length} households owe ${money(owed.reduce((s, r) => s + r.b.owedCents, 0))}</div><div class="d">Biggest: ${esc(owed.sort((a, b) => b.b.owedCents - a.b.owedCents).slice(0, 2).map((r) => `${r.h.name} ${money(r.b.owedCents)}`).join(', '))}</div></div><span class="go">Open →</span></a>`);
 
-  return `<div class="stats">
+  const moneyRows: string[] = [];
+  if (fees.length) moneyRows.push(`<a class="q" href="/accounting?tab=fees">${avatar('NC')}<div style="min-width:0"><div class="t">${fees.length === 1 ? 'A late fee breaks' : `${fees.length} late fees break`} North Carolina's rules</div><div class="d">${esc(fees.map((f) => `${f.residents}, ${money(f.feeCents)}`).join('; '))}. The limit is the greater of $15 or 5% of rent.</div></div><div class="m">${chip('Fix', 'bad')}</div>${icon('chevron', 16)}</a>`);
+  if (owed.length) moneyRows.push(`<a class="q" href="/accounting?tab=receivables">${avatar('$ R')}<div style="min-width:0"><div class="t">${owed.length} households owe ${money(owed.reduce((s, r) => s + r.b.owedCents, 0))}</div><div class="d">Biggest: ${esc(owed.slice().sort((a, b) => b.b.owedCents - a.b.owedCents).slice(0, 2).map((r) => `${r.h.name} ${money(r.b.owedCents)}`).join(', '))}</div></div><div class="m">${chip('Rent', 'warn')}</div>${icon('chevron', 16)}</a>`);
+
+  const tabList = [
+    ...(leasing ? [{ key: 'needs', label: 'Needs you', count: mine.length }, { key: 'waiting', label: 'Waiting on renters', count: theirs.length }] : []),
+    ...(repairs.length ? [{ key: 'maintenance', label: 'Maintenance', count: repairs.length }] : []),
+    ...(money_ ? [{ key: 'money', label: 'Money', count: moneyRows.length }] : []),
+  ];
+  const want = url.searchParams.get('tab') ?? '';
+  const tab = tabList.some((t) => t.key === want) ? want : tabList[0]?.key ?? 'needs';
+  const base = `/?tab=${tab}`;
+  const openId = url.searchParams.get('open') ?? undefined;
+  const openH = openId ? x.ops.get(openId) : undefined;
+  const panel = openH && seesHousehold(c, openH) && (leasing || money_) ? householdDrawer(c, openH, base, url.searchParams.get('ptab') ?? 'overview') : '';
+
+  let list = '';
+  if (tab === 'needs') list = queue(c, mine, base, openId, 'Nothing needs you right now. Enjoy it.');
+  else if (tab === 'waiting') list = queue(c, theirs, base, openId, 'Nobody owes you anything.');
+  else if (tab === 'maintenance') list = `<div class="queue">${repairs.map((a) => `<a class="q" href="/work/${a.woId}">${avatar(a.title)}<div style="min-width:0"><div class="t">${esc(a.title)}</div><div class="d">${esc(a.detail)}</div></div><div class="m">${chip(a.tone === 'bad' ? 'Now' : 'Today', a.tone)}</div>${icon('chevron', 16)}</a>`).join('')}</div>`;
+  else list = moneyRows.length ? `<div class="queue">${moneyRows.join('')}</div>` : '<p class="empty">Nothing about money needs you.</p>';
+
+  // The side column: what's coming, so the day has a shape.
+  const tours = hs.filter((h) => h.stage === 'tour_booked' && h.tour).sort((a, b) => a.tour!.at.localeCompare(b.tour!.at)).slice(0, 5);
+  const moving = hs.filter((h) => h.stage === 'moving_in' || (h.stage === 'lease_sent' && h.lease)).sort((a, b) => a.lease!.startDate.localeCompare(b.lease!.startDate)).slice(0, 5);
+  const side = leasing ? `${card(`<div class="eyebrow">Tours coming up</div>${tours.length ? `<ul class="closelist">${tours.map((h) => `<li>${avatar(h.name)}<div style="min-width:0"><a href="${esc(openHref(base, h.id))}"><strong>${esc(h.name)}</strong></a><div class="small muted">${esc(fmtWhen(h.tour!.at))} · ${esc(tourKindLabel(h.tour!.kind))}</div></div></li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No tours booked.</p>'}`)}
+    ${card(`<div class="eyebrow">Move-ins coming up</div>${moving.length ? `<ul class="closelist">${moving.map((h) => `<li>${avatar(h.name)}<div style="min-width:0"><a href="${esc(openHref(base, h.id))}"><strong>${esc(h.name)}</strong></a><div class="small muted">${esc(fmtDate(h.lease!.startDate))} · ${esc(unitInfo(x, h.unitId)?.label.replace(', unit', ' ') ?? '')}</div></div></li>`).join('')}</ul>` : '<p class="muted" style="margin:0">None scheduled.</p>'}`)}` : '';
+
+  const first = userOf(c).name.split(' ')[0];
+  const hour = new Date().getHours();
+  const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const n = mine.length + (money_ ? moneyRows.length : 0) + repairs.length;
+  const sub = n ? `${n} thing${n > 1 ? 's' : ''} need${n > 1 ? '' : 's'} you today.` : 'Nothing needs you right now.';
+  const body = `<div class="stats">
     ${stat('Occupancy', `${occ}%`, `${rr.length} homes you look after`, can(c, 'reports.view') ? '/reports' : '')}
-    ${can(c, 'leasing.view') ? stat('Homes open to rent', String(open.length), open.length ? `next: ${open[0].label.replace(', unit', '')}` : 'all held', '/homes') : ''}
-    ${can(c, 'leasing.view') ? stat('Applications to decide', String(decide), decide ? (can(c, 'screening.decide') ? 'waiting on you' : 'waiting on a manager') : 'none waiting', '/leasing') : ''}
-    ${money_ ? stat('Rent owed', money(owed.reduce((s, r) => s + r.b.owedCents, 0)), `${owed.length} households`, '/rent') : ''}
+    ${leasing ? stat('Homes open to rent', String(open.length), open.length ? `next: ${open[0].label.replace(', unit', '')}` : 'all held', '/homes') : ''}
+    ${leasing ? stat('Applications to decide', String(decide), decide ? (can(c, 'screening.decide') ? 'waiting on you' : 'waiting on a manager') : 'none waiting', '/leasing') : ''}
+    ${money_ ? stat('Rent owed', money(owed.reduce((s, r) => s + r.b.owedCents, 0)), `${owed.length} households`, '/accounting?tab=receivables') : ''}
   </div>
-  <div class="grid2">
-    <div><h2>Needs you</h2>${todoList(mine, 'Nothing needs you right now.')}${repairs.length ? `<h2>Maintenance</h2><div class="list">${repairs.map((a) => `<a class="todo" href="/work/${a.woId}">${chip(a.tone === 'bad' ? 'Now' : 'Today', a.tone)}<div><div class="t">${esc(a.title)}</div><div class="d">${esc(a.detail)}</div></div><span class="go">Open →</span></a>`).join('')}</div>` : ''}${alerts.length ? `<h2>Money</h2><div class="list">${alerts.join('')}</div>` : ''}</div>
-    ${can(c, 'leasing.view') ? `<div><h2>Waiting on renters</h2>${todoList(theirs, 'Nobody owes you anything.')}</div>` : ''}
-  </div>`;
+  <div style="margin-top:22px">${tabs(tabList.map((t) => ({ label: t.label, href: `/?tab=${t.key}`, on: t.key === tab, count: t.count })))}</div>
+  <div class="${side ? 'split' : ''}"><div>${list}</div>${side ? `<div>${side}</div>` : ''}</div>`;
+  return { body, panel, title: `${hello}, ${first}`, sub };
 }
 
-export function pipelinePage(c: WebContext): string {
+export function pipelinePage(c: WebContext, url: URL): { body: string; panel: string } {
   const { x } = c;
+  const openId = url.searchParams.get('open') ?? undefined;
   const hs = households(c);
   const cols = PIPELINE.map(({ stage, label }) => {
     const items = hs.filter((h) => h.stage === stage);
     return `<div class="col"><div class="colhead"><span>${esc(label)}</span><span>${items.length}</span></div>${items.map((h) => {
       const t = nextStep(x, h);
       const info = unitInfo(x, h.unitId);
-      return `<a class="pcard${t?.who === 'staff' ? ' needs' : ''}" href="/leasing/${h.id}"><div class="n">${esc(h.name)}</div><div class="u">${esc(info?.label ?? 'No home picked')}</div>${t ? `<div class="s">${t.who === 'staff' ? chip('You', 'teal') : chip('Them', 'gray')} ${esc(t.title.replace(h.name, '').replace(/^\s*with\s*/, '').trim() || t.title)}</div>` : ''}</a>`;
+      return `<a class="pcard${t?.who === 'staff' ? ' needs' : ''}${h.id === openId ? ' on' : ''}" href="${openHref('/leasing', h.id)}"><div class="n">${esc(h.name)}</div><div class="u">${esc(info?.label ?? 'No home picked')}</div>${t ? `<div class="s">${t.who === 'staff' ? chip('You', 'teal') : chip('Them', 'gray')} ${esc(t.title.replace(h.name, '').replace(/^\s*with\s*/, '').trim() || t.title)}</div>` : ''}</a>`;
     }).join('') || '<div class="dim small" style="padding:4px">None</div>'}</div>`;
   }).join('');
   const closed = hs.filter((h) => h.stage === 'denied' || h.stage === 'lost');
@@ -76,8 +197,10 @@ export function pipelinePage(c: WebContext): string {
     ${field('Came from', select('source', [['Phone', 'Phone call'], ['Walk-in', 'Walk-in'], ['Referral', 'Referral'], ['Zillow', 'Zillow'], ['Apartments.com', 'Apartments.com'], ['Website', 'Our website']]))}
     ${field('Interested in', select('unitId', unitOpts))}${field('Wants to move in', input('desiredMoveIn', { type: 'date' }))}</div>
     <div class="btnrow">${button('Add lead')}</div>`)}</details>`;
-  return `${can(c, 'leasing.work') ? addLead : ''}<div class="board">${cols}</div>
-  <h2>Closed</h2>${table(['Name', 'Home', 'Outcome'], closed.map((h) => [`<a href="/leasing/${h.id}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), h.stage === 'denied' ? chip('Denied, notice sent', 'bad') : chip(h.lostReason ?? 'Lost', 'gray')]), { empty: 'Nobody closed out yet.' })}`;
+  const openH = openId ? x.ops.get(openId) : undefined;
+  const panel = openH && seesHousehold(c, openH) ? householdDrawer(c, openH, '/leasing', url.searchParams.get('ptab') ?? 'overview') : '';
+  return { panel, body: `${can(c, 'leasing.work') ? addLead : ''}<div class="board">${cols}</div>
+  <h2>Closed</h2>${table(['Name', 'Home', 'Outcome'], closed.map((h) => [`<a href="${openHref('/leasing', h.id)}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), h.stage === 'denied' ? chip('Denied, notice sent', 'bad') : chip(h.lostReason ?? 'Lost', 'gray')]), { empty: 'Nobody closed out yet.' })}` };
 }
 
 export const STEP_INDEX: Record<Stage, number> = { inquiry: 0, tour_booked: 0, toured: 1, applied: 2, approved: 3, lease_sent: 3, moving_in: 4, resident: 5, denied: 2, lost: 0 };
@@ -217,7 +340,7 @@ export function rentPage(c: WebContext): string {
   return `<div class="stats">${stat('Owed now', money(owing.reduce((s, r) => s + r.b.owedCents, 0)), `${owing.length} households`)}${stat('Paid here', money(pays.reduce((s, p) => s + p.amountCents, 0)), `${pays.length} payments`)}${stat('On autopay', `${autopay} of ${residents}`, 'residents')}${stat('Late fee problems', String(fees.length), 'NC rules', '')}</div>
   ${fees.length ? `<h2>Late fees that break North Carolina's rules</h2><p class="muted small">NC G.S. 42-46: no late fee until rent is ${5} days late, and no more than the greater of $15 or 5% of monthly rent. Fix these in the system that charged them.</p>
     ${table(['Resident', 'Home', 'Charged', 'Fee', 'Limit', 'Problem'], fees.map((f) => [esc(f.residents), esc(f.label), esc(fmtDate(f.date)), esc(money(f.feeCents)), esc(money(f.capCents)), `<span style="white-space:normal">${esc(f.problem)}</span>`]), { numeric: [3, 4] })}` : ''}
-  <h2>Who owes</h2>${table(['Household', 'Home', 'Owed', 'Oldest charge', 'Comes from'], owing.map(({ h, b }) => [`<a href="/leasing/${h.id}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), `<strong>${esc(money(b.owedCents))}</strong>`, esc(b.lines[0] ? `${fmtDate(b.lines[0].date)}, ${b.lines[0].description}` : ''), esc([...new Set(b.lines.map((l) => l.from === 'here' ? APP_NAME : l.from))].join(', '))]), { numeric: [2], empty: 'Nobody owes anything.' })}
+  <h2>Who owes</h2>${table(['Household', 'Home', 'Owed', 'Oldest charge', 'Comes from'], owing.map(({ h, b }) => [`<a href="${openHref('/residents', h.id)}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), `<strong>${esc(money(b.owedCents))}</strong>`, esc(b.lines[0] ? `${fmtDate(b.lines[0].date)}, ${b.lines[0].description}` : ''), esc([...new Set(b.lines.map((l) => l.from === 'here' ? APP_NAME : l.from))].join(', '))]), { numeric: [2], empty: 'Nobody owes anything.' })}
   <h2>Payments made here</h2>${table(['When', 'Household', 'Amount', 'How', 'Sent back to their system'], pays.slice().reverse().map((p) => {
     const st = p.writeBackId ? outbox.get(p.writeBackId) : undefined;
     return [esc(fmtWhen(p.at)), esc(byId.get(p.householdId)?.name ?? ''), esc(money(p.amountCents)), esc(p.method === 'bank' ? 'Bank transfer, free' : `Card, ${money(p.feeCents)} fee`), st === 'pending' ? chip('Waiting to send', 'warn') : st === 'done' ? chip('Sent', 'good') : st === 'failed' ? chip('Needs a file export', 'bad') : chip('—', 'gray')];
@@ -226,17 +349,20 @@ export function rentPage(c: WebContext): string {
 }
 
 
-export function residentsPage(c: WebContext): string {
+export function residentsPage(c: WebContext, url: URL): { body: string; panel: string } {
   const { x } = c;
+  const openId = url.searchParams.get('open') ?? undefined;
+  const openH = openId ? x.ops.get(openId) : undefined;
+  const panel = openH && seesHousehold(c, openH) ? householdDrawer(c, openH, '/residents', url.searchParams.get('ptab') ?? 'overview') : '';
   const hs = households(c).filter((h) => h.stage === 'resident' || h.stage === 'moving_in');
   const showMoney = can(c, 'money.view');
-  return table(['Household', 'Home', 'From', 'Contact', ...(showMoney ? ['Owes', 'Autopay'] : []), ''], hs.map((h) => {
+  return { panel, body: table(['Household', 'Home', 'From', 'Contact', ...(showMoney ? ['Owes', 'Autopay'] : []), ''], hs.map((h) => {
     const b = balance(x, h);
-    return [`<a href="/leasing/${h.id}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), h.stage === 'moving_in' ? chip('Moving in', 'teal') : esc(h.source),
+    return [`<a href="${openHref('/residents', h.id)}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), h.stage === 'moving_in' ? chip('Moving in', 'teal') : esc(h.source),
       `<span class="small">${esc([h.phone, h.email].filter(Boolean).join(' · ') || '—')}</span>`,
       ...(showMoney ? [b.owedCents ? `<strong>${esc(money(b.owedCents))}</strong>` : '<span class="dim">$0.00</span>', h.autopay?.on ? chip('On', 'good') : '<span class="dim">Off</span>'] : []),
       `<a href="/renter/${h.id}">Their portal →</a>`];
-  }), { numeric: showMoney ? [4] : [] });
+  }), { numeric: showMoney ? [4] : [] }) };
 }
 
 export function unitCount(c: WebContext): number { return c.store.all<Unit>('unit').length; }

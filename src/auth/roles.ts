@@ -70,7 +70,7 @@ export const ROLES: Role[] = [
   { id: 'leasing_agent', label: 'Leasing agent', portal: 'company', home: '/',
     perms: ['leasing.view', 'leasing.work', 'lease.send', 'keys', 'residents.view', 'maintenance.request'],
     why: 'Works leads, tours and move-ins. Sees the screening result but not credit or income details, and a manager makes the decision.' },
-  { id: 'accountant', label: 'Accountant', portal: 'company', home: '/rent',
+  { id: 'accountant', label: 'Accountant', portal: 'company', home: '/accounting',
     perms: ['residents.view', 'money.view', 'money.edit', 'deposits.return', 'accounting', 'reports.view'],
     why: 'Handles money and books across every property; no leasing or screening.' },
   { id: 'maintenance_supervisor', label: 'Maintenance supervisor', portal: 'maintenance', home: '/work',

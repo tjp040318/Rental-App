@@ -119,6 +119,6 @@ test('every maintenance page opens for the roles that should see it', () => {
   for (const [who, path] of [['ray', '/work'], ['tomas', '/work'], ['quinn', '/work'], ['acme', '/work'], ['polar', '/work'], ['kim', '/work'], ['dev', '/work'], ['avery', '/'], ['ray', '/work/w8']] as const) {
     assert.equal(page(who, path).status, 200, `${who} ${path}`);
   }
-  assert.ok(page('avery', '/').html.includes('Invoice over the limit'), 'maintenance shows on Today for the owner');
+  assert.ok(page('avery', '/?tab=maintenance').html.includes('Invoice over the limit'), 'maintenance shows on Today for the owner');
   assert.ok(String(render(as('avery'), '/send-back.csv?connection=oakridge-export').body).includes('create_work_order'));
 });

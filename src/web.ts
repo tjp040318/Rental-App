@@ -13,15 +13,17 @@ import { workHome, workOrderPage, seesWork, workAct, workAlerts, reportPage, res
 import { work } from './ops/maintenance.ts';
 import { role, findUser, ACTION_PERM, whoCan } from './auth/roles.ts';
 import type { Perm } from './auth/roles.ts';
-import { esc, staffPage, renterPage } from './web/ui.ts';
+import { esc, staffPage, renterPage, tabs } from './web/ui.ts';
+import { accountingPage } from './web/accounting.ts';
+import { searchPage } from './web/search.ts';
 import type { NavGroup } from './web/ui.ts';
 import { households } from './web/context.ts';
 import { todayPage, pipelinePage, householdPage, homesPage, rentPage, residentsPage } from './web/staff.ts';
-import { pickerPage, homesListing, renterHome } from './web/renter.ts';
+import { pickerPage, homesListing, renterHome, residentBar } from './web/renter.ts';
 import { overview, rentRollPage, delinquencyPage, expiringPage, checksPage, connectionsPage, sendBackCsv, systemsIn, sysName } from './web/reports.ts';
 import {
   WorkflowError, createInquiry, reply, bookTour, markTour, submitApplication, decide, sendLease, sign, remind, countersign,
-  completeItem, handOverKeys, markLost, pay, setAutopay, nextStep, makeOps,
+  completeItem, handOverKeys, markLost, pay, setAutopay, nextStep, makeOps, fmtDate,
 } from './ops/leasing.ts';
 import type { ApplicationInput } from './ops/leasing.ts';
 import { seedWorkflows } from './ops/seed.ts';
@@ -36,23 +38,38 @@ const FONT_DIR = join(root, 'public/fonts');
 
 function nav(c: WebContext): NavGroup[] {
   const r = role(userOf(c).role);
-  const under = (p: string) => (path: string) => path === p || path.startsWith(p + '/');
-  if (r.portal === 'maintenance') return [{ title: 'Maintenance portal', items: [{ href: '/work', label: workTitle(c), match: under('/work'), count: r.id === 'maintenance_supervisor' ? workAlerts(c).length : undefined }] }];
+  const under = (...ps: string[]) => (path: string) => ps.some((p) => path === p || path.startsWith(p + '/'));
+  if (r.portal === 'maintenance') return [{ items: [{ href: '/work', label: workTitle(c), icon: 'work', match: under('/work'), count: r.id === 'maintenance_supervisor' ? workAlerts(c).length : undefined }] }];
   const all = households(c);
   const open = all.filter((h) => !['resident', 'denied', 'lost'].includes(h.stage)).length;
   const leasing = can(c, 'leasing.view');
   const needs = leasing ? all.map((h) => nextStep(c.x, h)).filter((t) => t && t.who === 'staff' && t.urgency !== 'soon').length : 0;
-  const groups: NavGroup[] = [
-    { items: [{ href: '/', label: 'Today', count: needs }] },
-    { title: 'Leasing', items: leasing ? [{ href: '/leasing', label: 'Pipeline', count: open, match: under('/leasing') }, { href: '/homes', label: 'Available homes' }] : [] },
-    { title: 'Residents', items: [...(can(c, 'money.view') ? [{ href: '/rent', label: 'Rent' }] : []), ...(can(c, 'residents.view') ? [{ href: '/residents', label: 'Residents' }] : [])] },
-    { title: 'Maintenance', items: can(c, 'maintenance.all') || can(c, 'maintenance.request') ? [{ href: '/work', label: workTitle(c), match: under('/work'), count: workAlerts(c).length }] : [] },
-    { title: 'Reports', items: can(c, 'reports.view') ? [{ href: '/reports', label: 'Overview' }, { href: '/rent-roll', label: 'Rent roll' }, { href: '/delinquency', label: 'Who owes' },
-      { href: '/expiring', label: 'Leases ending' }, { href: '/checks', label: 'Data problems' }] : [] },
-    { title: 'Setup', items: [...(can(c, 'setup.connections') ? [{ href: '/connections', label: 'Connections' }] : []), ...(can(c, 'users.manage') ? [{ href: '/users', label: 'Users and roles' }] : [])] },
-    { title: 'Coming next', items: [], soon: ['Renewals', 'Move-out and deposits', 'Messages', 'Accounting'] },
+  const setupHref = can(c, 'setup.connections') ? '/connections' : can(c, 'users.manage') ? '/users' : '';
+  const items = [
+    can(c, 'leasing.view') || can(c, 'money.view') || can(c, 'reports.view') ? { href: '/', label: 'Today', icon: 'today', count: needs } : undefined,
+    leasing ? { href: '/leasing', label: 'Leasing', icon: 'leasing', count: open, match: under('/leasing') } : undefined,
+    can(c, 'residents.view') ? { href: '/residents', label: 'Residents', icon: 'residents', match: under('/residents', '/rent') } : undefined,
+    leasing ? { href: '/homes', label: 'Homes', icon: 'homes' } : undefined,
+    can(c, 'maintenance.all') || can(c, 'maintenance.request') ? { href: '/work', label: 'Maintenance', icon: 'work', match: under('/work'), count: workAlerts(c).length } : undefined,
+    can(c, 'money.view') ? { href: '/accounting', label: 'Accounting', icon: 'accounting', match: under('/accounting') } : undefined,
+    can(c, 'reports.view') ? { href: '/reports', label: 'Reports', icon: 'reports', match: under('/reports', '/rent-roll', '/delinquency', '/expiring', '/checks') } : undefined,
+    setupHref ? { href: setupHref, label: 'Setup', icon: 'setup', match: under('/connections', '/users') } : undefined,
+  ].filter((i): i is NonNullable<typeof i> => !!i);
+  return [{ items }, { title: 'Coming next', items: [], soon: ['Messages', 'Renewals', 'Move-out'] }];
+}
+
+/** The tabs across the top of a section, for pages that belong together. Hidden when a role sees only one. */
+function sectionTabs(c: WebContext, path: string, url: URL): string {
+  const q = url.searchParams.get('system');
+  const keep = q && q !== 'all' ? `?system=${encodeURIComponent(q)}` : '';
+  const sets: { paths: string[]; items: { href: string; label: string; show: boolean }[] }[] = [
+    { paths: ['/residents', '/rent'], items: [{ href: '/residents', label: 'Residents', show: can(c, 'residents.view') }, { href: '/rent', label: 'Rent and balances', show: can(c, 'money.view') }] },
+    { paths: ['/reports', '/rent-roll', '/delinquency', '/expiring', '/checks'], items: [['/reports', 'Overview'], ['/rent-roll', 'Rent roll'], ['/delinquency', 'Who owes'], ['/expiring', 'Leases ending'], ['/checks', 'Data problems']].map(([h, l]) => ({ href: h + keep, label: l, show: true })) },
+    { paths: ['/connections', '/users'], items: [{ href: '/connections', label: 'Connections', show: can(c, 'setup.connections') }, { href: '/users', label: 'Users and roles', show: can(c, 'users.manage') }] },
   ];
-  return groups.filter((g) => g.items.length || g.soon?.length);
+  const set = sets.find((s) => s.paths.includes(path));
+  const items = set?.items.filter((i) => i.show) ?? [];
+  return items.length > 1 ? tabs(items.map((i) => ({ label: i.label, href: i.href, on: i.href.split('?')[0] === path }))) : '';
 }
 
 function workTitle(c: WebContext): string {
@@ -67,6 +84,8 @@ const PAGE_PERM: [RegExp, Perm[]][] = [
   [/^\/leasing$|^\/homes$/, ['leasing.view']],
   [/^\/leasing\/h\d+$/, ['leasing.view', 'money.view']],
   [/^\/rent$/, ['money.view']],
+  [/^\/accounting$/, ['money.view']],
+  [/^\/search$/, ['leasing.view', 'money.view', 'reports.view', 'residents.view']],
   [/^\/residents$/, ['residents.view']],
   [/^\/(reports|rent-roll|delinquency|expiring|checks)$/, ['reports.view']],
   [/^\/(connections|send-back\.csv)$/, ['setup.connections']],
@@ -99,9 +118,11 @@ export function render(c: WebContext, rawUrl: string): Out {
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const u = userOf(c);
   const r = role(u.role);
-  const page = (title: string, body: string, status = 200, sub?: string, actions?: string) =>
-    html(staffPage({ path, title, sub, actions, body, url, nav: nav(c), today: c.today, who: `${u.name} · ${r.label}`, viewAs: viewAs(c, path) }), status);
-  const staff = (title: string, body: string, sub?: string, actions?: string) => page(title, body, 200, sub, actions);
+  const company = r.portal === 'company';
+  const page = (title: string, body: string, status = 200, sub?: string, actions?: string, more: { panel?: string; tabs?: string; eyebrow?: string } = {}) =>
+    html(staffPage({ path, title, sub, actions, body, url, nav: nav(c), today: c.today, who: `${u.name} · ${r.label}${u.title ? ` · ${u.title}` : ''}`, userName: u.name, viewAs: viewAs(c, path),
+      search: company, tabs: more.tabs ?? sectionTabs(c, path, url), panel: more.panel, eyebrow: more.eyebrow }), status);
+  const staff = (title: string, body: string, sub?: string, actions?: string, more: { panel?: string; tabs?: string; eyebrow?: string } = {}) => page(title, body, 200, sub, actions, more);
   const notFound = () => page('Page not found', `<p>Nothing here. <a href="${r.home}">Go to your start page</a>.</p>`, 404);
 
   if (path === '/as') {
@@ -111,7 +132,7 @@ export function render(c: WebContext, rawUrl: string): Out {
     const nr = role(next.role);
     const rule = PAGE_PERM.find(([re]) => re.test(back));
     const allowed = nr.portal === 'company' && (!rule || rule[1].some((p) => nr.perms.includes(p)));
-    const to = /^\/[\w/.-]*$/.test(back) && allowed && !back.startsWith('/leasing/') ? back : nr.home;
+    const to = /^\/[\w/.-]*$/.test(back) && !back.startsWith('//') && allowed && !back.startsWith('/leasing/') ? back : nr.home;
     return { status: 303, type: 'text/plain', body: '', headers: { Location: withMsg(to, 'ok', `Now viewing as ${next.name}, ${role(next.role).label.toLowerCase()}.`), 'Set-Cookie': `${USER_COOKIE}=${next.id}; Path=/; SameSite=Lax; HttpOnly` } };
   }
   const rule = PAGE_PERM.find(([re]) => re.test(path));
@@ -126,8 +147,19 @@ export function render(c: WebContext, rawUrl: string): Out {
     if (!/^[\w.-]+\.woff2$/.test(name) || !existsSync(file)) return notFound();
     return { status: 200, type: 'font/woff2', body: readFileSync(file), headers: { 'Cache-Control': 'max-age=86400' } };
   }
-  if (path === '/') return staff('Today', todayPage(c), 'What needs you right now');
-  if (path === '/leasing') return staff('Leasing pipeline', pipelinePage(c), 'Every renter from first question to move-in');
+  if (path === '/') {
+    const t = todayPage(c, url);
+    return staff(t.title, t.body, t.sub, undefined, { panel: t.panel, eyebrow: `Today · ${fmtDate(c.today)}` });
+  }
+  if (path === '/leasing') {
+    const p = pipelinePage(c, url);
+    return staff('Leasing', p.body, 'Every renter from first question to move-in. Click anyone to open their file.', `<a class="btn secondary" href="/homes">Available homes</a>`, { panel: p.panel });
+  }
+  if (path === '/accounting') {
+    const a = accountingPage(c, url);
+    return staff('Accounting', a.body, `Every property's money, as of ${esc(fmtDate(c.today))}`, undefined, { tabs: a.tabs });
+  }
+  if (path === '/search') return staff('Search', searchPage(c, url.searchParams.get('q') ?? ''), url.searchParams.get('q') ? `Results for "${esc(url.searchParams.get('q'))}"` : undefined);
   const hm = path.match(/^\/leasing\/(h\d+)$/);
   if (hm) {
     const h = c.x.ops.get(hm[1]);
@@ -136,7 +168,10 @@ export function render(c: WebContext, rawUrl: string): Out {
   }
   if (path === '/homes') return staff('Available homes', homesPage(c), 'Open now or soon, with the full monthly price renters see');
   if (path === '/rent') return staff('Rent', rentPage(c), 'Who owes, payments made here, and late fees to fix');
-  if (path === '/residents') return staff('Residents', residentsPage(c));
+  if (path === '/residents') {
+    const p = residentsPage(c, url);
+    return staff('Residents', p.body, 'Everyone living here or moving in. Click anyone to open their file.', undefined, { panel: p.panel });
+  }
   if (REPORTS[path]) {
     const raw = url.searchParams.get('system') ?? 'all';
     const system = raw === 'all' || systemsIn(c.store).includes(raw) ? raw : 'all';
@@ -164,14 +199,14 @@ export function render(c: WebContext, rawUrl: string): Out {
   if (rp) {
     const h = c.x.ops.get(rp[1]);
     const w = rp[2] === 'new' ? undefined : work(c.x).get(rp[2]);
-    if (h && ['resident', 'moving_in'].includes(h.stage) && rp[2] === 'new') return html(renterPage({ title: 'Report a problem', body: reportPage(c, h), url, who: h.name, back: `/renter/${h.id}` }));
+    if (h && ['resident', 'moving_in'].includes(h.stage) && rp[2] === 'new') return html(renterPage({ title: 'Report a problem', body: reportPage(c, h), url, who: h.name, back: `/renter/${h.id}`, bar: residentBar(h, 'repairs') }));
     if (h && w && w.householdId === h.id) return html(renterPage({ title: w.title, body: residentWorkPage(c, h, w), url, who: h.name, back: `/renter/${h.id}` }));
     return notFound();
   }
   const rm = path.match(/^\/renter\/(h\d+)$/);
   if (rm) {
     const h = c.x.ops.get(rm[1]);
-    if (h) return html(renterPage({ title: h.name, body: renterHome(c, h), url, who: h.name }));
+    if (h) return html(renterPage({ title: h.name, body: renterHome(c, h), url, who: h.name, bar: residentBar(h, 'home') }));
   }
   return notFound();
 }
@@ -252,7 +287,15 @@ export function act(c: WebContext, action: string, f: URLSearchParams): { ok: st
   }
 }
 
-const safeBack = (v: string | null) => (v && /^\/[\w/-]*$/.test(v) ? v : '/');
+/** Where to send the browser after a step: a page on this site, keeping its tabs and open panel but not an old message. */
+const safeBack = (v: string | null) => {
+  if (!v || v.startsWith('//') || !/^\/[\w/-]*(\?[\w=&%.+-]*)?$/.test(v)) return '/';
+  const [p, q] = v.split('?');
+  const params = new URLSearchParams(q ?? '');
+  params.delete('ok'); params.delete('err');
+  const rest = params.toString();
+  return rest ? `${p}?${rest}` : p;
+};
 const withMsg = (to: string, key: 'ok' | 'err', msg: string) => `${to}${to.includes('?') ? '&' : '?'}${key}=${encodeURIComponent(msg)}`;
 
 /** Handles a posted form: run the step, then send the browser back with a short message. */

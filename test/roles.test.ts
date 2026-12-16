@@ -81,7 +81,7 @@ test('"View as" switches the person and lands somewhere they can see', () => {
   const o = render(ctx, '/as?user=lena&back=/leasing');
   assert.equal(o.status, 303);
   assert.match(o.headers!['Set-Cookie'], /hairent_as=lena/);
-  assert.ok(o.headers!.Location.startsWith('/rent'), 'the accountant can\'t see the pipeline, so the switch lands on Rent');
+  assert.ok(o.headers!.Location.startsWith('/accounting'), 'the accountant can\'t see the pipeline, so the switch lands on Accounting');
   assert.ok(render(ctx, '/as?user=dev&back=/leasing').headers!.Location.startsWith('/leasing'));
   assert.equal(render(ctx, '/as?user=nobody').status, 404);
 });
