@@ -50,41 +50,45 @@ and an accountant's shows money.
 
 One page per household that always shows where they are and the one next step: find
 a home with the full monthly price, book a tour, apply, see the decision, sign, finish
-move-in steps, pay and set up autopay. Next rounds add repair requests, renewal offers,
+move-in steps, pay and set up autopay, report a repair and follow it to fixed. Next rounds add renewal offers,
 giving notice, move-out and deposit return, and messages. A resident sees only their
 own household.
 
 ### Maintenance portal (technicians and outside vendors)
 
-Built with the maintenance module next. A **supervisor** gets the work order board,
-assigning and scheduling, vendor cost approval, the emergency path and make-ready.
-A **technician** gets today's jobs in route order with the problem, photos and
-permission to enter. A **vendor** gets only the jobs sent to their company, with a
-place for photos and invoices, and reaches people through the app instead of seeing
-their phone numbers.
+Built in round 5, at `/work`. A **supervisor** gets the work order board (new,
+assigned, scheduled, in progress, waiting on parts, resident to confirm), a "needs
+you" list (emergencies, new requests, vendors who haven't accepted, invoices over the
+limit, jobs past their fix-by time), assigning and scheduling, invoice approval and
+make-ready jobs. A **technician** gets today's jobs in time order with the problem,
+photos, pets and permission to enter, and buttons to book, start, wait on a part and
+finish. A **vendor** gets only the jobs sent to their company: accept or turn down,
+book a time, finish with an invoice. A vendor sees the resident's first name only,
+never a phone number, email or balance, and messages go through the job.
 
 ### Roles and what each can do
 
 | Can | Owner or executive | Regional manager | Property manager | Leasing agent | Accountant | Maintenance supervisor | Maintenance technician | Outside vendor |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| See leads, applicants and available homes | ✓ | ✓ | ✓ | ✓ |  |  |  |  |
-| Work leads: reply, tours, reminders, move-in steps | ✓ | ✓ | ✓ | ✓ |  |  |  |  |
-| See income, credit and screening details | ✓ | ✓ | ✓ |  |  |  |  |  |
-| Approve or deny applications | ✓ | ✓ | ✓ |  |  |  |  |  |
-| Send leases for signature | ✓ | ✓ | ✓ | ✓ |  |  |  |  |
-| Countersign leases for the owner | ✓ | ✓ | ✓ |  |  |  |  |  |
-| Hand over keys | ✓ | ✓ | ✓ | ✓ |  |  |  |  |
-| See residents and their contact details | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |
-| See balances, payments and rent | ✓ | ✓ | ✓ |  | ✓ |  |  |  |
-| Post charges and credits, fix late fees | ✓ | ✓ | ✓ |  | ✓ |  |  |  |
-| Approve deposit deductions and refunds | ✓ | ✓ | ✓ |  | ✓ |  |  |  |
-| Ledger, trust account, owner statements, vendor bills | ✓ | ✓ |  |  | ✓ |  |  |  |
-| See reports | ✓ | ✓ | ✓ |  | ✓ |  |  |  |
-| See and assign every work order, approve vendor costs | ✓ | ✓ | ✓ |  |  | ✓ |  |  |
-| See and update work orders assigned to them |  |  |  |  |  |  | ✓ |  |
-| See their own jobs, send invoices and photos |  |  |  |  |  |  |  | ✓ |
-| Connect systems and see what goes back to them | ✓ |  |  |  |  |  |  |  |
-| Add people and set their roles | ✓ |  |  |  |  |  |  |  |
+| See leads, applicants and available homes | ✓ | ✓ | ✓ | ✓ |   |   |   |   |
+| Work leads: reply, tours, reminders, move-in steps | ✓ | ✓ | ✓ | ✓ |   |   |   |   |
+| See income, credit and screening details | ✓ | ✓ | ✓ |   |   |   |   |   |
+| Approve or deny applications | ✓ | ✓ | ✓ |   |   |   |   |   |
+| Send leases for signature | ✓ | ✓ | ✓ | ✓ |   |   |   |   |
+| Countersign leases for the owner | ✓ | ✓ | ✓ |   |   |   |   |   |
+| Hand over keys | ✓ | ✓ | ✓ | ✓ |   |   |   |   |
+| See residents and their contact details | ✓ | ✓ | ✓ | ✓ | ✓ |   |   |   |
+| See balances, payments and rent | ✓ | ✓ | ✓ |   | ✓ |   |   |   |
+| Post charges and credits, fix late fees | ✓ | ✓ | ✓ |   | ✓ |   |   |   |
+| Approve deposit deductions and refunds | ✓ | ✓ | ✓ |   | ✓ |   |   |   |
+| Ledger, trust account, owner statements, vendor bills | ✓ | ✓ |   |   | ✓ |   |   |   |
+| See reports | ✓ | ✓ | ✓ |   | ✓ |   |   |   |
+| See and assign every work order, approve vendor costs | ✓ | ✓ | ✓ |   |   | ✓ |   |   |
+| Log repair requests for residents and see their status | ✓ | ✓ | ✓ | ✓ |   |   |   |   |
+| See and update work orders assigned to them |   |   |   |   |   |   | ✓ |   |
+| See their own jobs, send invoices and photos |   |   |   |   |   |   |   | ✓ |
+| Connect systems and see what goes back to them | ✓ |   |   |   |   |   |   |   |
+| Add people and set their roles | ✓ |   |   |   |   |   |   |   |
 
 The owner can also set up connections and manage people. Credit, income and rental
 history are shown only to people who decide applications, which keeps screening
@@ -102,7 +106,9 @@ demo:
 | Lena Brooks | Accountant | All |
 | Ray Ortiz | Maintenance supervisor | All |
 | Tomas Silva | Maintenance technician | Oak Ridge Apartments |
+| Quinn Harper | Maintenance technician | Maple Court, Pine Hollow Townhomes |
 | Bright Line Plumbing | Outside vendor | Only jobs sent to them |
+| Polar Air HVAC | Outside vendor | Only jobs sent to them |
 
 All made up. Use **View as** at the bottom of the left rail to switch between them.
 The roles live in `src/auth/roles.ts`; real sign-in, adding people and custom roles
@@ -113,7 +119,7 @@ come later.
 | # | Module | Staff side | Renter side | Status |
 |---|--------|------------|-------------|--------|
 | 1 | **Leasing to rent** | Today list, pipeline board, household file, screening decision, lease sending and countersigning, move-in checklist, rent and late-fee checks | Find a home with the full monthly price, book a tour, apply, see the decision, sign, move-in steps, pay, autopay | **Built (round 4)** |
-| 2 | **Maintenance and work orders** | Work order board, assign to staff or a vendor, schedule, parts and cost, emergency path, make-ready between residents | Report a problem with photos, permission to enter, track it, rate it | Next |
+| 2 | **Maintenance and work orders** | Work order board, assign to staff or a vendor, schedule, parts and cost, emergency path, make-ready between residents | Report a problem, permission to enter, track it, confirm it's fixed and rate it | **Built (round 5)** |
 | 3 | **Renewals** | Leases ending list, renewal offers with the new rent, follow-ups, notice to vacate | See the offer, compare terms, sign, or give notice | Planned |
 | 4 | **Move-out and deposits** | Move-out inspection against the move-in report, itemized deductions, deposit return within NC's 30 days | Give notice, book the walk-through, see deductions, get the refund | Planned |
 | 5 | **Messages** | One inbox per household (text, email, portal), templates, bulk notices | Message the office, get notices in one place | Planned |
@@ -153,6 +159,33 @@ once the steps they serve exist. Reports grow with each module.
 
 Payments, screening reports and messages are simulated. Nothing is charged or sent.
 
+## What round 5 built (maintenance and work orders)
+
+- **Report:** a resident picks the kind of problem, says what's wrong, whether we can
+  come in when they're out, pets and best times. In the real app they add photos.
+- **Emergency path:** a tick box, or words like "no heat", "gas smell", "water
+  through the ceiling", make it an emergency. The on-call technician for that
+  property is paged at once (simulated), and the resident sees what to do while they
+  wait (leave and call 911 for gas, shut off the water for a leak).
+- **Triage:** the office sets the priority and sends it to a technician or a vendor.
+  Every job gets a fix-by time (emergency 1 day, urgent 2, normal 5; each company sets
+  its own) and anything past it goes to the top.
+- **The work:** book a visit window the resident sees right away, start, wait on a
+  part with the reason shown to the resident, finish with what was done.
+- **Vendors:** a vendor accepts or turns down each job, with a limit they can bill
+  without approval (the "not to exceed" amount, $350 by default). An invoice over the
+  limit waits for a manager's OK before the job can close.
+- **Resident confirms:** they say it's fixed and rate it, or say it isn't, which
+  reopens it with the same person. The office can close a fixed job if they don't answer.
+- **Notes with three audiences:** everyone (including the resident), the office plus
+  whoever does the job, or the office only. A note like "behind on rent" never
+  reaches a vendor or the resident.
+- **Write-back:** each new work order, and each change the source system tracks
+  (open, in progress, completed, canceled), is queued to the system that owns the
+  home. Closed systems get it in the import file from Connections.
+- **Leasing agents** can log a request for a resident who calls or walks in, and see
+  where it stands, without assigning it.
+
 ## Rules used (check with a North Carolina attorney before real use)
 
 - Security deposit limits, trust account and 30-day return: NC G.S. 42-50 to 42-52.
@@ -160,6 +193,9 @@ Payments, screening reports and messages are simulated. Nothing is charged or se
 - Late fees: no fee until 5 days late, capped at the greater of $15 or 5% of rent: G.S. 42-46.
 - Adverse action notice for a denial or a condition: Fair Credit Reporting Act, 15 U.S.C. 1681m.
 - Lead-based paint disclosure for housing built before 1978: 42 U.S.C. 4852d.
+- Repairs: a landlord must keep plumbing, heating, electrical and supplied appliances
+  working once told in writing (a request in the app is in writing), and fix
+  imminently dangerous conditions in a reasonable time: G.S. 42-42(a)(4) and (a)(8).
 - Full monthly price shown up front: the FTC is looking at rental junk fees, and
   hiding required fees has led to large settlements.
 

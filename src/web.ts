@@ -8,7 +8,9 @@ import { join, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { WebContext } from './web/context.ts';
 import { userOf, can, staffName, seesHousehold } from './web/context.ts';
-import { usersPage, workPage, viewAs } from './web/people.ts';
+import { usersPage, viewAs } from './web/people.ts';
+import { workHome, workOrderPage, seesWork, workAct, workAlerts, reportPage, residentWorkPage } from './web/work.ts';
+import { work } from './ops/maintenance.ts';
 import { role, findUser, ACTION_PERM, whoCan } from './auth/roles.ts';
 import type { Perm } from './auth/roles.ts';
 import { esc, staffPage, renterPage } from './web/ui.ts';
@@ -23,6 +25,7 @@ import {
 } from './ops/leasing.ts';
 import type { ApplicationInput } from './ops/leasing.ts';
 import { seedWorkflows } from './ops/seed.ts';
+import { seedWork } from './ops/maintenance.ts';
 import { toCents } from './model.ts';
 import { root, loadDemo } from './demo-data.ts';
 
@@ -33,23 +36,30 @@ const FONT_DIR = join(root, 'public/fonts');
 
 function nav(c: WebContext): NavGroup[] {
   const r = role(userOf(c).role);
-  if (r.portal === 'maintenance') return [{ title: 'Maintenance portal', items: [{ href: '/work', label: r.id === 'maintenance_supervisor' ? 'Work orders' : 'My jobs' }] }];
+  const under = (p: string) => (path: string) => path === p || path.startsWith(p + '/');
+  if (r.portal === 'maintenance') return [{ title: 'Maintenance portal', items: [{ href: '/work', label: workTitle(c), match: under('/work'), count: r.id === 'maintenance_supervisor' ? workAlerts(c).length : undefined }] }];
   const all = households(c);
   const open = all.filter((h) => !['resident', 'denied', 'lost'].includes(h.stage)).length;
   const leasing = can(c, 'leasing.view');
   const needs = leasing ? all.map((h) => nextStep(c.x, h)).filter((t) => t && t.who === 'staff' && t.urgency !== 'soon').length : 0;
-  const under = (p: string) => (path: string) => path === p || path.startsWith(p + '/');
   const groups: NavGroup[] = [
     { items: [{ href: '/', label: 'Today', count: needs }] },
     { title: 'Leasing', items: leasing ? [{ href: '/leasing', label: 'Pipeline', count: open, match: under('/leasing') }, { href: '/homes', label: 'Available homes' }] : [] },
     { title: 'Residents', items: [...(can(c, 'money.view') ? [{ href: '/rent', label: 'Rent' }] : []), ...(can(c, 'residents.view') ? [{ href: '/residents', label: 'Residents' }] : [])] },
-    { title: 'Maintenance', items: can(c, 'maintenance.all') ? [{ href: '/work', label: 'Work orders' }] : [] },
+    { title: 'Maintenance', items: can(c, 'maintenance.all') || can(c, 'maintenance.request') ? [{ href: '/work', label: workTitle(c), match: under('/work'), count: workAlerts(c).length }] : [] },
     { title: 'Reports', items: can(c, 'reports.view') ? [{ href: '/reports', label: 'Overview' }, { href: '/rent-roll', label: 'Rent roll' }, { href: '/delinquency', label: 'Who owes' },
       { href: '/expiring', label: 'Leases ending' }, { href: '/checks', label: 'Data problems' }] : [] },
     { title: 'Setup', items: [...(can(c, 'setup.connections') ? [{ href: '/connections', label: 'Connections' }] : []), ...(can(c, 'users.manage') ? [{ href: '/users', label: 'Users and roles' }] : [])] },
     { title: 'Coming next', items: [], soon: ['Renewals', 'Move-out and deposits', 'Messages', 'Accounting'] },
   ];
   return groups.filter((g) => g.items.length || g.soon?.length);
+}
+
+function workTitle(c: WebContext): string {
+  if (can(c, 'maintenance.all')) return 'Work orders';
+  if (can(c, 'maintenance.assigned')) return 'My jobs';
+  if (can(c, 'vendor.jobs')) return 'Jobs';
+  return 'Repair requests';
 }
 
 /** What each page needs. Pages not listed are open to every staff role. */
@@ -61,7 +71,7 @@ const PAGE_PERM: [RegExp, Perm[]][] = [
   [/^\/(reports|rent-roll|delinquency|expiring|checks)$/, ['reports.view']],
   [/^\/(connections|send-back\.csv)$/, ['setup.connections']],
   [/^\/users$/, ['users.manage']],
-  [/^\/work$/, ['maintenance.all', 'maintenance.assigned', 'vendor.jobs']],
+  [/^\/work(\/w\d+)?$/, ['maintenance.all', 'maintenance.request', 'maintenance.assigned', 'vendor.jobs']],
   [/^\/$/, ['leasing.view', 'money.view', 'reports.view']],
 ];
 
@@ -134,7 +144,14 @@ export function render(c: WebContext, rawUrl: string): Out {
     return staff(r.title, r.page(c, system), r.sub, systemFilter(c, path, system));
   }
   if (path === '/users') return staff('Users and roles', usersPage(c), 'Who works here, what they can see, and what they can do');
-  if (path === '/work') return staff(r.portal === 'maintenance' ? (r.id === 'maintenance_supervisor' ? 'Work orders' : 'My jobs') : 'Work orders', workPage(c), `Maintenance portal · ${esc(r.label)}`);
+  if (path === '/work') return staff(workTitle(c), workHome(c), r.portal === 'maintenance' ? `Maintenance portal · ${esc(u.name)}` : 'Every repair at your properties, from report to fixed');
+  const wm = path.match(/^\/work\/(w\d+)$/);
+  if (wm) {
+    const w = work(c.x).get(wm[1]);
+    if (!w) return notFound();
+    if (!seesWork(c, w)) return page('Not one of your jobs', `<p>This work order isn't assigned to ${esc(u.name)}.</p>`, 403);
+    return staff(w.title, workOrderPage(c, w));
+  }
   if (path === '/connections') return staff('Connections', connectionsPage(c), 'The systems this reads from and writes back to');
   if (path === '/send-back.csv') {
     const conn = url.searchParams.get('connection') ?? '';
@@ -143,6 +160,14 @@ export function render(c: WebContext, rawUrl: string): Out {
   }
   if (path === '/renter') return html(renterPage({ title: 'Renter app', body: pickerPage(c), url }));
   if (path === '/renter/homes') return html(renterPage({ title: 'Find a home', body: homesListing(c), url, back: '/renter' }));
+  const rp = path.match(/^\/renter\/(h\d+)\/repairs\/(new|w\d+)$/);
+  if (rp) {
+    const h = c.x.ops.get(rp[1]);
+    const w = rp[2] === 'new' ? undefined : work(c.x).get(rp[2]);
+    if (h && ['resident', 'moving_in'].includes(h.stage) && rp[2] === 'new') return html(renterPage({ title: 'Report a problem', body: reportPage(c, h), url, who: h.name, back: `/renter/${h.id}` }));
+    if (h && w && w.householdId === h.id) return html(renterPage({ title: w.title, body: residentWorkPage(c, h, w), url, who: h.name, back: `/renter/${h.id}` }));
+    return notFound();
+  }
   const rm = path.match(/^\/renter\/(h\d+)$/);
   if (rm) {
     const h = c.x.ops.get(rm[1]);
@@ -238,6 +263,17 @@ export function post(c: WebContext, rawUrl: string, body: string): Out {
   if (!m) return html('<p>Not found</p>', 404);
   const f = new URLSearchParams(body);
   const back = safeBack(f.get('back'));
+  if (m[1].startsWith('wo_')) {
+    // Maintenance steps check the role, the property and who the job is assigned to themselves.
+    const residentOf = back.match(/^\/renter\/(h\d+)(\/|$)/)?.[1];
+    try {
+      const r = workAct(c, m[1], f, residentOf);
+      return redirect(withMsg(r.to ?? back, 'ok', r.ok));
+    } catch (e) {
+      if (e instanceof WorkflowError) return redirect(withMsg(back, 'err', e.message));
+      throw e;
+    }
+  }
   // Steps a renter takes from the resident portal. Everything else is a staff step and needs the role and the property.
   const asResident = back.startsWith('/renter') && RESIDENT_ACTIONS.has(m[1]);
   if (!asResident) {
@@ -295,6 +331,7 @@ export async function loadWebDemo(): Promise<WebContext & { close: () => void }>
   const demo = await loadDemo();
   const x = makeOps(demo.store, demo.today);
   seedWorkflows(x);
+  seedWork(x);
   return { store: demo.store, today: demo.today, connections: demo.connections, x, close: demo.close };
 }
 

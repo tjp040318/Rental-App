@@ -116,13 +116,14 @@ export function connectionsPage(ctx: WebContext): string {
 export function sendBackCsv(ctx: WebContext, connectionId: string): string {
   const rows = ctx.store.db.prepare("SELECT id, request, created_at FROM outbox WHERE connector_id = ? AND status = 'pending' ORDER BY id").all(connectionId) as { id: number; request: string; created_at: string }[];
   const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = ['change_id,type,unit_code,lease_code,residents,start_date,end_date,rent,deposit,amount,method,date,created_at'];
+  const lines = ['change_id,type,unit_code,lease_code,residents,start_date,end_date,rent,deposit,amount,method,date,created_at,work_order,title,priority,status,description'];
   for (const r of rows) {
     const w = JSON.parse(r.request) as { op: string; target: Record<string, string>; payload: Record<string, unknown> };
     const p = w.payload;
     const dollars = (c: unknown) => (c === undefined ? '' : (Number(c) / 100).toFixed(2));
     lines.push([r.id, w.op, w.target.unitExternalId ?? '', w.target.leaseExternalId ?? '', Array.isArray(p.residents) ? (p.residents as string[]).join('; ') : '',
-      p.startDate ?? '', p.endDate ?? '', dollars(p.rentCents), dollars(p.depositCents), w.op === 'post_payment' ? dollars(p.amountCents) : '', p.method ?? '', p.date ?? '', r.created_at].map(q).join(','));
+      p.startDate ?? '', p.endDate ?? '', dollars(p.rentCents), dollars(p.depositCents), w.op === 'post_payment' ? dollars(p.amountCents) : '', p.method ?? '', p.date ?? '', r.created_at,
+      w.target.workOrderId ?? '', p.title ?? '', p.priority ?? '', p.status ?? '', p.description ?? ''].map(q).join(','));
   }
   return lines.join('\n') + '\n';
 }

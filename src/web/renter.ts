@@ -7,6 +7,7 @@ import { RENTER_STEPS } from '../ops/types.ts';
 import type { Household } from '../ops/types.ts';
 import { CRITERIA_TEXT, FEES, cardFeeCents, fullMonthlyCents, proratedRentCents, addDays } from '../ops/rules.ts';
 import { STEP_INDEX } from './staff.ts';
+import { repairsCard } from './work.ts';
 
 export function pickerPage(c: WebContext): string {
   const hs = c.x.ops.all();
@@ -155,7 +156,7 @@ export function renterHome(c: WebContext, h: Household): string {
         `<p class="muted" style="margin-top:0">Pays your rent on the 1st. You'll get a reminder 3 days before.</p>${form('autopay', h.id, here, `<input type="hidden" name="on" value="yes">${radios('method', [['bank', 'Bank transfer: free'], ['card', `Card: ${(FEES.cardFeeRate * 100).toFixed(2)}% fee each month`]], 'bank')}${button('Turn on autopay')}`)}`}`));
       const pays = x.ops.payments(h.id);
       if (pays.length) parts.push(card(`<h3>Payments</h3><table class="lines">${pays.slice().reverse().map((p) => `<tr><td>${esc(fmtWhen(p.at))} · ${p.method === 'bank' ? 'Bank' : 'Card'}${p.status === 'processing' ? ' <span class="chip gray">Processing</span>' : ''}</td><td class="num">${money(p.amountCents + p.feeCents)}</td></tr>`).join('')}</table>`));
-      parts.push(card(`<h3>Need a repair?</h3><p class="muted" style="margin:0">Maintenance requests are being built next. They'll live right here.</p>`));
+      parts.push(repairsCard(c, h));
       break;
     }
     case 'lost':

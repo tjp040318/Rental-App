@@ -11,6 +11,7 @@ import type { Todo } from '../ops/leasing.ts';
 import { PIPELINE, RENTER_STEPS } from '../ops/types.ts';
 import type { Household, Stage } from '../ops/types.ts';
 import { CRITERIA_TEXT, FEES, ncLateFeeCapCents } from '../ops/rules.ts';
+import { householdRepairs, workAlerts } from './work.ts';
 import { rentRoll } from '../product/reports.ts';
 import type { Unit } from '../model.ts';
 
@@ -39,6 +40,7 @@ export function todayPage(c: WebContext): string {
   const open = homes(c).filter((a) => !a.heldBy);
   const decide = hs.filter((h) => h.stage === 'applied' && h.screening?.needsReview).length;
 
+  const repairs = workAlerts(c);
   const alerts: string[] = [];
   if (fees.length) alerts.push(`<a class="todo" href="/rent">${chip('Fix', 'bad')}<div><div class="t">${fees.length === 1 ? 'A late fee breaks' : `${fees.length} late fees break`} North Carolina's rules</div><div class="d">${esc(fees.map((f) => `${f.residents}, ${money(f.feeCents)}`).join('; '))}. The limit is the greater of $15 or 5% of rent.</div></div><span class="go">Open →</span></a>`);
   if (owed.length) alerts.push(`<a class="todo" href="/rent">${chip('Rent', 'warn')}<div><div class="t">${owed.length} households owe ${money(owed.reduce((s, r) => s + r.b.owedCents, 0))}</div><div class="d">Biggest: ${esc(owed.sort((a, b) => b.b.owedCents - a.b.owedCents).slice(0, 2).map((r) => `${r.h.name} ${money(r.b.owedCents)}`).join(', '))}</div></div><span class="go">Open →</span></a>`);
@@ -50,7 +52,7 @@ export function todayPage(c: WebContext): string {
     ${money_ ? stat('Rent owed', money(owed.reduce((s, r) => s + r.b.owedCents, 0)), `${owed.length} households`, '/rent') : ''}
   </div>
   <div class="grid2">
-    <div><h2>Needs you</h2>${todoList(mine, 'Nothing needs you right now.')}${alerts.length ? `<h2>Money</h2><div class="list">${alerts.join('')}</div>` : ''}</div>
+    <div><h2>Needs you</h2>${todoList(mine, 'Nothing needs you right now.')}${repairs.length ? `<h2>Maintenance</h2><div class="list">${repairs.map((a) => `<a class="todo" href="/work/${a.woId}">${chip(a.tone === 'bad' ? 'Now' : 'Today', a.tone)}<div><div class="t">${esc(a.title)}</div><div class="d">${esc(a.detail)}</div></div><span class="go">Open →</span></a>`).join('')}</div>` : ''}${alerts.length ? `<h2>Money</h2><div class="list">${alerts.join('')}</div>` : ''}</div>
     ${can(c, 'leasing.view') ? `<div><h2>Waiting on renters</h2>${todoList(theirs, 'Nobody owes you anything.')}</div>` : ''}
   </div>`;
 }
@@ -186,6 +188,8 @@ export function householdPage(c: WebContext, h: Household, back: string): string
   const contact = [h.email, h.phone].filter(Boolean).map((v) => esc(v)).join(' · ');
   const header = `<p class="muted" style="margin:-8px 0 12px">${contact} · from ${esc(h.source)} · ${esc(info?.label ?? 'no home picked')}</p>
     ${stepper(RENTER_STEPS, STEP_INDEX[h.stage], { stopped: h.stage === 'denied' || h.stage === 'lost' })}`;
+  const repairs = householdRepairs(c, h);
+  if (repairs) panels.push(repairs);
   return `${header}<div class="grid3"><div>${panels.join('')}</div><div>${card(`<h3>Timeline</h3>${timeline(c, h)}`)}<p class="small"><a href="${back}">← Back</a></p></div></div>`;
 }
 

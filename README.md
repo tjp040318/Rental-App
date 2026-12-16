@@ -17,7 +17,7 @@ Needs Node 22.5 or newer. No packages to install.
 ```
 npm run web      # see it in your browser: open http://localhost:3000 (Ctrl+C to stop)
 npm run demo     # same sample data, printed in the terminal
-npm test         # 49 tests
+npm test         # 57 tests
 npm run cli -- connectors                 # what each system takes to connect
 npm run cli -- sync   my.config.json      # pull configured connectors into SQLite
 npm run cli -- report my.config.json      # rent roll, delinquency, expirations, data checks
@@ -38,6 +38,9 @@ on your own computer. If port 3000 is busy, run `PORT=3001 npm run web`.
 - **Pipeline:** every renter from first question to move-in, as a board. Click a
   name for their file: tour, application and screening, lease, move-in, rent, timeline.
 - **Available homes**, **Rent**, **Residents**.
+- **Work orders:** the maintenance board. New requests, emergencies, vendors who
+  haven't accepted, invoices over the limit and late jobs come first. Click one to
+  assign it, book a visit, approve an invoice or close it.
 - **Reports:** overview, rent roll, who owes, leases ending, data problems.
 - **Connections:** the systems connected, and changes waiting to go back to them
   (with an import file for systems that can't take changes by API).
@@ -45,12 +48,13 @@ on your own computer. If port 3000 is busy, run `PORT=3001 npm run web`.
 **View as:** the menu at the bottom left switches between made-up staff (owner,
 regional manager, property manager, leasing agent, accountant, maintenance supervisor,
 technician, vendor). Each sees only their role's pages and buttons, and only their
-properties. **Users and roles** (as the owner) shows the full permission table.
+properties. Pick Tomas or Quinn (technicians) to see "My jobs", or Bright Line
+Plumbing or Polar Air HVAC (vendors) to accept a job, book it and send an invoice. **Users and roles** (as the owner) shows the full permission table.
 
 **Resident portal: http://localhost:3000/renter**
 
 Pick a person to see their phone view: book a tour, apply, sign the lease, finish
-move-in steps, pay rent, set up autopay. Every step works and shows up on the staff
+move-in steps, pay rent, set up autopay, report a repair and confirm it's fixed. Every step works and shows up on the staff
 side right away. Changes last until you stop the app.
 
 Payments, screening reports and messages are simulated: nothing is charged or sent.
@@ -72,11 +76,13 @@ src/ops/rules.ts              fees, screening criteria, NC deposit and late-fee 
 src/ops/leasing.ts            the leasing-to-rent workflow: each step, what's next, balances, payments
 src/ops/store.ts, types.ts    households, charges, payments and timeline (SQLite)
 src/ops/seed.ts               made-up renters at every step
+src/ops/maintenance.ts        work orders: report, emergency path, assign, schedule, parts, finish, invoices, confirm
 src/web.ts                    the web app: routes and form actions (npm run web)
 src/web/ui.ts                 shared layout and the Hai look
 src/web/staff.ts, renter.ts   staff pages and renter pages
 src/web/reports.ts            report and connection pages
-src/web/people.ts             users and roles page, View as menu, maintenance portal start page
+src/web/people.ts             users and roles page, View as menu
+src/web/work.ts               maintenance board, technician and vendor views, work order page, resident repair pages
 src/auth/roles.ts             roles, permissions, property limits, demo staff
 public/fonts/                 Inter (SIL Open Font License)
 docs/MODULES.md               module map and build order
@@ -95,7 +101,9 @@ in `capabilities.write`. Register it in `src/registry.ts` and add tests against 
 ## Known limits (v0.1)
 
 - Rentvine connector is built from public docs and tested against a mock, not a live account yet.
-- Rentvine ledger reads only open charges; payments and work orders come next.
+- Rentvine ledger reads only open charges; payments and work orders come next. Work
+  orders already in a connected system aren't read in yet, only ones made here.
+- Repair photos and invoice files aren't stored yet; the forms say where they go.
 - Every sync is a full pull. Change tracking is by content hash. Incremental pulls come later.
 - The web app runs on sample data and keeps changes in memory; it isn't wired to a real config yet.
 - Payments, screening, e-signature and messages are simulated. Real ones need partners

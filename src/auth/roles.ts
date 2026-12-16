@@ -21,6 +21,7 @@ export type Perm =
   | 'accounting'          // ledger, trust account, owner statements, vendor bills (next rounds)
   | 'reports.view'        // rent roll, who owes, leases ending, data problems
   | 'maintenance.all'     // every work order: assign, schedule, approve vendor costs
+  | 'maintenance.request' // log a repair request for a resident (a call or a walk-in) and see its status
   | 'maintenance.assigned'// work orders assigned to me
   | 'vendor.jobs'         // an outside vendor's own jobs, invoices and photos
   | 'setup.connections'   // connect systems, see what's waiting to go back
@@ -41,6 +42,7 @@ export const PERM_LABEL: Record<Perm, string> = {
   'accounting': 'Ledger, trust account, owner statements, vendor bills',
   'reports.view': 'See reports',
   'maintenance.all': 'See and assign every work order, approve vendor costs',
+  'maintenance.request': 'Log repair requests for residents and see their status',
   'maintenance.assigned': 'See and update work orders assigned to them',
   'vendor.jobs': 'See their own jobs, send invoices and photos',
   'setup.connections': 'Connect systems and see what goes back to them',
@@ -63,10 +65,10 @@ export const ROLES: Role[] = [
     why: 'Oversees several properties and their managers; approves exceptions.' },
   { id: 'property_manager', label: 'Property manager', portal: 'company', home: '/',
     perms: ['leasing.view', 'leasing.work', 'screening.details', 'screening.decide', 'lease.send', 'lease.countersign', 'keys', 'residents.view',
-      'money.view', 'money.edit', 'deposits.return', 'reports.view', 'maintenance.all'],
+      'money.view', 'money.edit', 'deposits.return', 'reports.view', 'maintenance.all', 'maintenance.request'],
     why: 'Runs one or two properties day to day; decides applications and signs leases.' },
   { id: 'leasing_agent', label: 'Leasing agent', portal: 'company', home: '/',
-    perms: ['leasing.view', 'leasing.work', 'lease.send', 'keys', 'residents.view'],
+    perms: ['leasing.view', 'leasing.work', 'lease.send', 'keys', 'residents.view', 'maintenance.request'],
     why: 'Works leads, tours and move-ins. Sees the screening result but not credit or income details, and a manager makes the decision.' },
   { id: 'accountant', label: 'Accountant', portal: 'company', home: '/rent',
     perms: ['residents.view', 'money.view', 'money.edit', 'deposits.return', 'accounting', 'reports.view'],
@@ -100,7 +102,9 @@ export const USERS: User[] = [
   { id: 'lena', name: 'Lena Brooks', role: 'accountant', properties: 'all' },
   { id: 'ray', name: 'Ray Ortiz', role: 'maintenance_supervisor', properties: 'all' },
   { id: 'tomas', name: 'Tomas Silva', role: 'technician', properties: [PROPS.oak] },
-  { id: 'acme', name: 'Bright Line Plumbing', role: 'vendor', properties: [] },
+  { id: 'quinn', name: 'Quinn Harper', role: 'technician', properties: [PROPS.maple, PROPS.pine] },
+  { id: 'acme', name: 'Bright Line Plumbing', role: 'vendor', properties: [], title: 'Plumbing' },
+  { id: 'polar', name: 'Polar Air HVAC', role: 'vendor', properties: [], title: 'Heating and air' },
 ];
 
 export const DEFAULT_USER = USERS[0];
