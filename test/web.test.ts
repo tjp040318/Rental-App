@@ -6,18 +6,24 @@ import type { Server } from 'node:http';
 let ctx: Awaited<ReturnType<typeof loadWebDemo>>;
 let server: Server;
 let base: string;
+let jar = '';
 
 before(async () => {
   ctx = await loadWebDemo();
   const s = await startWeb(ctx, 0);
   server = s.server;
   base = s.url;
+  // Sign in as the owner, the way a person would.
+  const r = await fetch(`${base}/signin`, { method: 'POST', body: new URLSearchParams({ email: 'avery@hairent.example', password: 'demo' }), redirect: 'manual' });
+  assert.equal(r.status, 303);
+  jar = r.headers.getSetCookie().map((c) => c.split(';')[0]).filter((c) => !c.endsWith('=')).join('; ');
+  assert.match(jar, /hairent_session=/);
 });
 after(() => { server.close(); ctx.close(); });
 
-const get = async (path: string) => { const r = await fetch(base + path); return { status: r.status, html: await r.text(), type: r.headers.get('content-type') }; };
+const get = async (path: string) => { const r = await fetch(base + path, { headers: { cookie: jar } }); return { status: r.status, html: await r.text(), type: r.headers.get('content-type') }; };
 const post = async (action: string, fields: Record<string, string>) => {
-  const r = await fetch(`${base}/do/${action}`, { method: 'POST', body: new URLSearchParams(fields), redirect: 'manual' });
+  const r = await fetch(`${base}/do/${action}`, { method: 'POST', body: new URLSearchParams(fields), redirect: 'manual', headers: { cookie: jar } });
   assert.equal(r.status, 303, action);
   return new URL(r.headers.get('location')!, base);
 };

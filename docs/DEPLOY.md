@@ -40,14 +40,18 @@ docker run -p 3000:3000 -e DEMO_PASSWORD=pick-one hairent
 | `HOST` | The address to listen on. `0.0.0.0` makes it reachable from outside. | 127.0.0.1 (your computer only) |
 | `DEMO_PASSWORD` | Turns on the password prompt for every page. | Off |
 | `ALLOW_OPEN` | Set to `1` to start on a public address with no password. Not recommended. | Off |
+| `HAIRENT_DEMO` | `off` hides the sample sign-in buttons, turns off "View as" and stops staff opening residents' pages. | On |
+| `ACCOUNT_PASSWORD` | Needed when `HAIRENT_DEMO=off`: the password for the accounts (12 characters or more). | |
+| `COOKIE_SECURE` | `1` marks the sign-in cookie for https only. It's also set when the host says the visit came over https. | Off |
 
-The server refuses to start on a public address without `DEMO_PASSWORD`, so an open
-copy can't go up by accident. `/healthz` answers "ok" without the password so the host
+Every page also needs a sign-in. In demo mode the sign-in page lists sample accounts
+with the password `demo`, so the server refuses to start on a public address in demo
+mode without `DEMO_PASSWORD`; an open copy can't go up by accident. `/healthz` answers "ok" without the password so the host
 can check it's running.
 
 ## Before real customers
 
-This setup is for showing the product. Real use needs: real sign-in instead of
-"View as", a database that lasts (Postgres), the connectors pointed at real accounts,
+This setup is for showing the product. Real use needs: Google or Microsoft sign-in,
+password reset and two-step codes, a staff invite screen, a database that lasts (Postgres), the connectors pointed at real accounts,
 the payment, screening, e-signature and texting partners, backups, and a lawyer's review
 of the North Carolina rules.

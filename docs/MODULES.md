@@ -209,6 +209,24 @@ Payments, screening reports and messages are simulated. Nothing is charged or se
 - **Online-ready:** `Dockerfile`, `render.yaml`, a password gate and a health check. See
   `docs/DEPLOY.md`.
 
+## What round 8 built (sign-in, owner terms, real payments, a better brief)
+
+- **Sign-in:** every page needs an account. Passwords are stored as salted scrypt
+  hashes, sessions are random tokens in an HttpOnly cookie (only a hash is stored) that
+  end after 12 hours or on Sign out. Five wrong tries lock that email from that address
+  for 15 minutes. Forms posted from another site are refused. Staff get exactly their
+  own role. A resident reaches only their own household's pages and steps. "View as" is
+  a demo switch for the owner only; `HAIRENT_DEMO=off` turns it off.
+- **Owner terms:** each property has its owner's contract: a percent of rent collected
+  with a minimum, or a flat amount per rented home; a leasing fee per new lease; a
+  repair markup. Accounting (and the owner) can edit them from the statement. Only the
+  accounting permission can change them.
+- **Real payments:** the file import reads a payments file (the sample has
+  `Receipts.csv`), and the Rentvine connector reads transactions. Statements use these
+  instead of estimating. The Rentvine field names need checking on a live account.
+- **Brief:** written like a person: who, what, how long it's been waiting, then the next
+  few, with the wording changing a little each day.
+
 ## Rules used (check with a North Carolina attorney before real use)
 
 - Security deposit limits, trust account and 30-day return: NC G.S. 42-50 to 42-52.

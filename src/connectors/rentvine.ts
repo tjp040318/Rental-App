@@ -84,6 +84,16 @@ export class RentvineConnector implements Connector {
     return out;
   }
 
+  private async payments(): Promise<Json[]> {
+    try {
+      const rows = await this.all('/accounting/transactions/search');
+      return rows.map((r) => r.transaction ?? r).filter((t) => /payment/i.test(String(t.transactionType ?? '')) || String(t.transactionTypeID) === '2');
+    } catch (e) {
+      if (/returned (403|404)/.test((e as Error).message)) return []; // not allowed on this account, or not there
+      throw e;
+    }
+  }
+
   private leases(): Promise<Json[]> {
     this.leaseCache ??= this.all('/leases/export');
     return this.leaseCache;
@@ -150,8 +160,16 @@ export class RentvineConnector implements Connector {
         return;
       }
       case 'ledger_entry':
-        // First version reads open (unpaid) charges from the lease export. The full ledger
-        // (payments, credits, paid charges) comes from /accounting/transactions/search next.
+        // Open (unpaid) charges come from the lease export. Payments come from the transaction
+        // search, so owner statements show real collections. The search's field names are our
+        // best reading of the docs and need confirming on a live account; if the account doesn't
+        // allow it, we keep the open charges and statements fall back to an estimate.
+        for (const t of await this.payments()) {
+          const amount = toCents(t.amount);
+          if (!amount || amount <= 0 || !t.leaseID) continue;
+          yield { id: this.ref('ledger_entry', t.transactionID), source: this.src(t.transactionID), entity, leaseId: this.ref('lease', t.leaseID), kind: 'payment',
+            date: toDate(t.datePosted) ?? '', amountCents: amount, category: 'Payment', description: t.description || undefined };
+        }
         for (const row of await this.leases()) {
           for (const ch of row.unpaidCharges ?? []) {
             yield { id: this.ref('ledger_entry', ch.transactionID), source: this.src(ch.transactionID), entity,

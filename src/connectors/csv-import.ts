@@ -18,6 +18,12 @@ export interface CsvMapping {
   values?: Record<string, Record<string, string>>;
   /** Separator for multi-value cells such as resident_ids. */
   listSeparator?: string;
+  /**
+   * A receipts (payments) report, read as ledger payments. Many systems export open charges
+   * and receipts as separate reports; with both, statements show real collections.
+   * Columns: external_id, lease_id, date, amount, method.
+   */
+  payments?: { file: string; columns?: Record<string, string> };
 }
 
 const DEFAULT_FILES: Record<EntityType, string> = {
@@ -45,8 +51,13 @@ export class CsvImportConnector implements Connector {
     this.today = cfg.today ?? todayIso();
     const mappingPath = join(this.dir, 'mapping.json');
     this.mapping = existsSync(mappingPath) ? JSON.parse(readFileSync(mappingPath, 'utf8')) : {};
-    const read = (Object.keys(DEFAULT_FILES) as EntityType[]).filter((e) => existsSync(this.fileFor(e)));
+    const read = (Object.keys(DEFAULT_FILES) as EntityType[]).filter((e) => existsSync(this.fileFor(e)) || (e === 'ledger_entry' && this.paymentsFile() !== undefined));
     this.capabilities = { read, write: [] };
+  }
+
+  private paymentsFile(): string | undefined {
+    const f = this.mapping.payments?.file;
+    return f && existsSync(join(this.dir, f)) ? join(this.dir, f) : undefined;
   }
 
   private fileFor(e: EntityType): string { return join(this.dir, this.mapping.files?.[e] ?? DEFAULT_FILES[e]); }
@@ -74,7 +85,23 @@ export class CsvImportConnector implements Connector {
     return ext ? canonicalId(this.id, e, ext) : '';
   }
 
+  private async *readPayments(): AsyncIterable<CanonicalRecord> {
+    const file = this.paymentsFile();
+    if (!file) return;
+    const cols = this.mapping.payments?.columns ?? {};
+    const get = (row: Record<string, string>, name: string) => { const v = row[cols[name] ?? name]; return v === undefined || v === '' ? undefined : v; };
+    for (const row of parseCsv(readFileSync(file, 'utf8'))) {
+      const ext = get(row, 'external_id');
+      if (!ext) continue;
+      yield { id: this.ref('ledger_entry', ext), source: source(this.system, this.id, ext), entity: 'ledger_entry',
+        leaseId: this.ref('lease', get(row, 'lease_id')), kind: 'payment', date: toDate(get(row, 'date')) ?? '', amountCents: toCents(get(row, 'amount')) ?? NaN,
+        category: 'Payment', description: get(row, 'method') };
+    }
+  }
+
   async *read(entity: EntityType): AsyncIterable<CanonicalRecord> {
+    if (entity === 'ledger_entry') yield* this.readPayments();
+    if (!existsSync(this.fileFor(entity))) return;
     const rows = parseCsv(readFileSync(this.fileFor(entity), 'utf8'));
     for (const row of rows) {
       const c = (name: string) => this.col(entity, row, name);

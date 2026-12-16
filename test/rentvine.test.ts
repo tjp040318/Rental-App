@@ -35,8 +35,12 @@ test('reads and maps every page from the documented export endpoints', async () 
     assert.equal(residents.length, 5);
     assert.equal(residents.find((r) => r.fullName === 'Drew Ortiz')!.email, undefined, 'empty strings become missing');
 
-    const charges = await collect<LedgerEntry>(c.read('ledger_entry'));
+    const ledger = await collect<LedgerEntry>(c.read('ledger_entry'));
+    const charges = ledger.filter((e) => e.kind === 'charge');
     assert.equal(charges.length, 3);
+    const paid = ledger.filter((e) => e.kind === 'payment');
+    assert.equal(paid.length, 5, 'payments come from the transaction search; a $0 void is skipped');
+    assert.equal(paid.find((p) => p.source.externalId === '80003')!.amountCents, 160000);
     assert.equal(charges.find((x) => x.source.externalId === '70001')!.isRent, true);
     assert.equal(mock.calls.filter((p) => p.startsWith('/api/manager/leases/export')).length, 4, 'lease export fetched once and reused');
   } finally { mock.server.close(); }

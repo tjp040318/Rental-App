@@ -1,37 +1,353 @@
 {
-  "_note": "Fake data shaped like Rentvine's documented export responses (field names from docs.rentvine.com). Values are strings, as Rentvine returns them.",
+  "_note": "Fake data shaped like Rentvine's documented export responses (field names from docs.rentvine.com). Values are strings, as Rentvine returns them. Transactions are made-up payments in the shape we expect from transaction search; confirm field names on a live account.",
   "properties": [
-    { "property": { "propertyID": "11", "name": "Maple Court", "address": "200 Maple Ct", "address2": "", "city": "Raleigh", "stateID": "NC", "postalCode": "27606", "isActive": "1", "dateTimeModified": "2026-12-01 14:00:00" }, "portfolio": { "portfolioID": "3", "name": "Triangle Owners LLC" } },
-    { "property": { "propertyID": "12", "name": "Pine Hollow Townhomes", "address": "45 Pine Hollow Ln", "address2": "", "city": "Durham", "stateID": "NC", "postalCode": "27707", "isActive": "1", "dateTimeModified": "2026-11-20 09:30:00" }, "portfolio": { "portfolioID": "3", "name": "Triangle Owners LLC" } }
+    {
+      "property": {
+        "propertyID": "11",
+        "name": "Maple Court",
+        "address": "200 Maple Ct",
+        "address2": "",
+        "city": "Raleigh",
+        "stateID": "NC",
+        "postalCode": "27606",
+        "isActive": "1",
+        "dateTimeModified": "2026-12-01 14:00:00"
+      },
+      "portfolio": {
+        "portfolioID": "3",
+        "name": "Triangle Owners LLC"
+      }
+    },
+    {
+      "property": {
+        "propertyID": "12",
+        "name": "Pine Hollow Townhomes",
+        "address": "45 Pine Hollow Ln",
+        "address2": "",
+        "city": "Durham",
+        "stateID": "NC",
+        "postalCode": "27707",
+        "isActive": "1",
+        "dateTimeModified": "2026-11-20 09:30:00"
+      },
+      "portfolio": {
+        "portfolioID": "3",
+        "name": "Triangle Owners LLC"
+      }
+    }
   ],
   "units": [
-    { "unit": { "unitID": "101", "propertyID": "11", "name": "A1", "rent": "1350.00", "deposit": "1350.00", "beds": "1", "leaseID": "501", "isVacant": "0" }, "property": { "propertyID": "11", "name": "Maple Court" } },
-    { "unit": { "unitID": "102", "propertyID": "11", "name": "A2", "rent": "1350.00", "deposit": "1350.00", "beds": "1", "leaseID": "502", "isVacant": "0" }, "property": { "propertyID": "11", "name": "Maple Court" } },
-    { "unit": { "unitID": "103", "propertyID": "11", "name": "B1", "rent": "1600.00", "deposit": "1600.00", "beds": "2", "leaseID": "", "isVacant": "1" }, "property": { "propertyID": "11", "name": "Maple Court" } },
-    { "unit": { "unitID": "201", "propertyID": "12", "name": "1", "rent": "2200.00", "deposit": "2200.00", "beds": "3", "leaseID": "503", "isVacant": "0" }, "property": { "propertyID": "12", "name": "Pine Hollow Townhomes" } },
-    { "unit": { "unitID": "202", "propertyID": "12", "name": "2", "rent": "2200.00", "deposit": "2200.00", "beds": "3", "leaseID": "504", "isVacant": "0" }, "property": { "propertyID": "12", "name": "Pine Hollow Townhomes" } }
+    {
+      "unit": {
+        "unitID": "101",
+        "propertyID": "11",
+        "name": "A1",
+        "rent": "1350.00",
+        "deposit": "1350.00",
+        "beds": "1",
+        "leaseID": "501",
+        "isVacant": "0"
+      },
+      "property": {
+        "propertyID": "11",
+        "name": "Maple Court"
+      }
+    },
+    {
+      "unit": {
+        "unitID": "102",
+        "propertyID": "11",
+        "name": "A2",
+        "rent": "1350.00",
+        "deposit": "1350.00",
+        "beds": "1",
+        "leaseID": "502",
+        "isVacant": "0"
+      },
+      "property": {
+        "propertyID": "11",
+        "name": "Maple Court"
+      }
+    },
+    {
+      "unit": {
+        "unitID": "103",
+        "propertyID": "11",
+        "name": "B1",
+        "rent": "1600.00",
+        "deposit": "1600.00",
+        "beds": "2",
+        "leaseID": "",
+        "isVacant": "1"
+      },
+      "property": {
+        "propertyID": "11",
+        "name": "Maple Court"
+      }
+    },
+    {
+      "unit": {
+        "unitID": "201",
+        "propertyID": "12",
+        "name": "1",
+        "rent": "2200.00",
+        "deposit": "2200.00",
+        "beds": "3",
+        "leaseID": "503",
+        "isVacant": "0"
+      },
+      "property": {
+        "propertyID": "12",
+        "name": "Pine Hollow Townhomes"
+      }
+    },
+    {
+      "unit": {
+        "unitID": "202",
+        "propertyID": "12",
+        "name": "2",
+        "rent": "2200.00",
+        "deposit": "2200.00",
+        "beds": "3",
+        "leaseID": "504",
+        "isVacant": "0"
+      },
+      "property": {
+        "propertyID": "12",
+        "name": "Pine Hollow Townhomes"
+      }
+    }
   ],
   "leases": [
-    { "lease": { "leaseID": "501", "propertyID": "11", "unitID": "101", "primaryLeaseStatusID": "2", "startDate": "2026-04-01", "endDate": "2027-03-31",
-        "tenants": [ { "contactID": "9001", "name": "Taylor Nguyen", "email": "taylor.nguyen@example.com", "phone": "919-555-0201" } ] },
-      "balances": { "unpaidTotalAmount": "0.00", "unpaidRentAmount": "0.00", "pastDueTotalAmount": "0.00", "pastDueRentAmount": "0.00" },
-      "unpaidCharges": [], "property": { "propertyID": "11" }, "unit": { "unitID": "101" }, "portfolio": { "portfolioID": "3" } },
-    { "lease": { "leaseID": "502", "propertyID": "11", "unitID": "102", "primaryLeaseStatusID": "2", "startDate": "2025-09-01", "endDate": "2026-02-28",
-        "tenants": [ { "contactID": "9002", "name": "Chris Romero", "email": "chris.romero@example.com", "phone": "" } ] },
-      "balances": { "unpaidTotalAmount": "1450.00", "unpaidRentAmount": "1350.00", "pastDueTotalAmount": "1450.00", "pastDueRentAmount": "1350.00" },
+    {
+      "lease": {
+        "leaseID": "501",
+        "propertyID": "11",
+        "unitID": "101",
+        "primaryLeaseStatusID": "2",
+        "startDate": "2026-04-01",
+        "endDate": "2027-03-31",
+        "tenants": [
+          {
+            "contactID": "9001",
+            "name": "Taylor Nguyen",
+            "email": "taylor.nguyen@example.com",
+            "phone": "919-555-0201"
+          }
+        ]
+      },
+      "balances": {
+        "unpaidTotalAmount": "0.00",
+        "unpaidRentAmount": "0.00",
+        "pastDueTotalAmount": "0.00",
+        "pastDueRentAmount": "0.00"
+      },
+      "unpaidCharges": [],
+      "property": {
+        "propertyID": "11"
+      },
+      "unit": {
+        "unitID": "101"
+      },
+      "portfolio": {
+        "portfolioID": "3"
+      }
+    },
+    {
+      "lease": {
+        "leaseID": "502",
+        "propertyID": "11",
+        "unitID": "102",
+        "primaryLeaseStatusID": "2",
+        "startDate": "2025-09-01",
+        "endDate": "2026-02-28",
+        "tenants": [
+          {
+            "contactID": "9002",
+            "name": "Chris Romero",
+            "email": "chris.romero@example.com",
+            "phone": ""
+          }
+        ]
+      },
+      "balances": {
+        "unpaidTotalAmount": "1450.00",
+        "unpaidRentAmount": "1350.00",
+        "pastDueTotalAmount": "1450.00",
+        "pastDueRentAmount": "1350.00"
+      },
       "unpaidCharges": [
-        { "transactionID": "70001", "amount": "1350.00", "isRent": "1", "amountPaid": "0.00", "datePosted": "2026-09-01 00:00:00", "accountName": "Rent", "description": "September rent", "isOverdue": "1" },
-        { "transactionID": "70002", "amount": "100.00", "isRent": "0", "amountPaid": "0.00", "datePosted": "2026-09-06 00:00:00", "accountName": "Late Fee", "description": "", "isOverdue": "1" }
-      ], "property": { "propertyID": "11" }, "unit": { "unitID": "102" }, "portfolio": { "portfolioID": "3" } },
-    { "lease": { "leaseID": "503", "propertyID": "12", "unitID": "201", "primaryLeaseStatusID": "2", "startDate": "2026-01-15", "endDate": "2027-01-14",
-        "tenants": [ { "contactID": "9003", "name": "Jamie Ortiz", "email": "jamie.ortiz@example.com", "phone": "919-555-0233" }, { "contactID": "9004", "name": "Drew Ortiz", "email": "", "phone": "919-555-0234" } ] },
-      "balances": { "unpaidTotalAmount": "2200.00", "unpaidRentAmount": "2200.00", "pastDueTotalAmount": "2200.00", "pastDueRentAmount": "2200.00" },
+        {
+          "transactionID": "70001",
+          "amount": "1350.00",
+          "isRent": "1",
+          "amountPaid": "0.00",
+          "datePosted": "2026-09-01 00:00:00",
+          "accountName": "Rent",
+          "description": "September rent",
+          "isOverdue": "1"
+        },
+        {
+          "transactionID": "70002",
+          "amount": "100.00",
+          "isRent": "0",
+          "amountPaid": "0.00",
+          "datePosted": "2026-09-06 00:00:00",
+          "accountName": "Late Fee",
+          "description": "",
+          "isOverdue": "1"
+        }
+      ],
+      "property": {
+        "propertyID": "11"
+      },
+      "unit": {
+        "unitID": "102"
+      },
+      "portfolio": {
+        "portfolioID": "3"
+      }
+    },
+    {
+      "lease": {
+        "leaseID": "503",
+        "propertyID": "12",
+        "unitID": "201",
+        "primaryLeaseStatusID": "2",
+        "startDate": "2026-01-15",
+        "endDate": "2027-01-14",
+        "tenants": [
+          {
+            "contactID": "9003",
+            "name": "Jamie Ortiz",
+            "email": "jamie.ortiz@example.com",
+            "phone": "919-555-0233"
+          },
+          {
+            "contactID": "9004",
+            "name": "Drew Ortiz",
+            "email": "",
+            "phone": "919-555-0234"
+          }
+        ]
+      },
+      "balances": {
+        "unpaidTotalAmount": "2200.00",
+        "unpaidRentAmount": "2200.00",
+        "pastDueTotalAmount": "2200.00",
+        "pastDueRentAmount": "2200.00"
+      },
       "unpaidCharges": [
-        { "transactionID": "70003", "amount": "2200.00", "isRent": "1", "amountPaid": "0.00", "datePosted": "2026-12-01 00:00:00", "accountName": "Rent", "description": "December rent", "isOverdue": "1" }
-      ], "property": { "propertyID": "12" }, "unit": { "unitID": "201" }, "portfolio": { "portfolioID": "3" } },
-    { "lease": { "leaseID": "504", "propertyID": "12", "unitID": "202", "primaryLeaseStatusID": "2", "startDate": "2026-06-01", "endDate": "2027-05-31",
-        "tenants": [ { "contactID": "9005", "name": "Pat Kim", "email": "pat.kim@example.com", "phone": "919-555-0250" } ] },
-      "balances": { "unpaidTotalAmount": "0.00", "unpaidRentAmount": "0.00", "pastDueTotalAmount": "0.00", "pastDueRentAmount": "0.00" },
-      "unpaidCharges": [], "property": { "propertyID": "12" }, "unit": { "unitID": "202" }, "portfolio": { "portfolioID": "3" } }
+        {
+          "transactionID": "70003",
+          "amount": "2200.00",
+          "isRent": "1",
+          "amountPaid": "0.00",
+          "datePosted": "2026-12-01 00:00:00",
+          "accountName": "Rent",
+          "description": "December rent",
+          "isOverdue": "1"
+        }
+      ],
+      "property": {
+        "propertyID": "12"
+      },
+      "unit": {
+        "unitID": "201"
+      },
+      "portfolio": {
+        "portfolioID": "3"
+      }
+    },
+    {
+      "lease": {
+        "leaseID": "504",
+        "propertyID": "12",
+        "unitID": "202",
+        "primaryLeaseStatusID": "2",
+        "startDate": "2026-06-01",
+        "endDate": "2027-05-31",
+        "tenants": [
+          {
+            "contactID": "9005",
+            "name": "Pat Kim",
+            "email": "pat.kim@example.com",
+            "phone": "919-555-0250"
+          }
+        ]
+      },
+      "balances": {
+        "unpaidTotalAmount": "0.00",
+        "unpaidRentAmount": "0.00",
+        "pastDueTotalAmount": "0.00",
+        "pastDueRentAmount": "0.00"
+      },
+      "unpaidCharges": [],
+      "property": {
+        "propertyID": "12"
+      },
+      "unit": {
+        "unitID": "202"
+      },
+      "portfolio": {
+        "portfolioID": "3"
+      }
+    }
+  ],
+  "transactions": [
+    {
+      "transactionID": "80001",
+      "leaseID": "501",
+      "transactionTypeID": "2",
+      "transactionType": "Payment",
+      "amount": "1350.00",
+      "datePosted": "2026-12-01 09:12:00",
+      "description": "ACH"
+    },
+    {
+      "transactionID": "80002",
+      "leaseID": "503",
+      "transactionTypeID": "2",
+      "transactionType": "Payment",
+      "amount": "0.00",
+      "datePosted": "2026-12-02 10:00:00",
+      "description": "Voided"
+    },
+    {
+      "transactionID": "80003",
+      "leaseID": "504",
+      "transactionTypeID": "2",
+      "transactionType": "Payment",
+      "amount": "1600.00",
+      "datePosted": "2026-12-01 07:45:00",
+      "description": "Card"
+    },
+    {
+      "transactionID": "80004",
+      "leaseID": "501",
+      "transactionTypeID": "2",
+      "transactionType": "Payment",
+      "amount": "1350.00",
+      "datePosted": "2026-11-01 08:30:00",
+      "description": "ACH"
+    },
+    {
+      "transactionID": "80005",
+      "leaseID": "504",
+      "transactionTypeID": "2",
+      "transactionType": "Payment",
+      "amount": "1600.00",
+      "datePosted": "2026-11-01 08:02:00",
+      "description": "Card"
+    },
+    {
+      "transactionID": "80006",
+      "leaseID": "503",
+      "transactionTypeID": "2",
+      "transactionType": "Payment",
+      "amount": "2200.00",
+      "datePosted": "2026-11-03 18:20:00",
+      "description": "Check"
+    }
   ]
 }

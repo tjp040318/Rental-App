@@ -32,15 +32,24 @@ API keys come from environment variables (`RENTVINE_ACCESS_KEY`, `RENTVINE_SECRE
 export standing in for Yardi), adds made-up renters at every step, and starts the app
 on your own computer. If port 3000 is busy, run `PORT=3001 npm run web`.
 
-**Leasing office: http://localhost:3000**
+**Sign in: http://localhost:3000**
+
+Every page needs an account. The sign-in page lists sample accounts: click one to
+sign in as that person, or type a sample email. Every sample password is `demo`.
+Staff accounts are `<name>@hairent.example` (avery, morgan, dev, kim, lena, ray,
+tomas, quinn, acme, polar). Residents and applicants sign in with their sample email,
+for example `jordan.ellis@example.com`. Sessions end after 12 hours or on Sign out.
+
+**Leasing office** (sign in as Avery, the owner, to see everything)
 
 The staff side is built in layers, so everything is there without crowding the screen:
 a glance (key numbers and what needs you), tabs, a side panel with one person's whole
 file, and pop-ups for the deepest detail. Press Command K (Control K on Windows) on
 any page to search people, homes and repair jobs. Escape closes whatever is open.
 
-- **Today:** a short brief at the top (what matters most today and where to start,
-  written by rules from your data, not by an AI), the key numbers, then tabs: Needs you,
+- **Today:** a short brief at the top, written the way a colleague would say it: the most
+  urgent thing first with how long it's been waiting, then up to three more, and one
+  button to start (written by rules from your data, not by an AI), the key numbers, then tabs: Needs you,
   Waiting on renters, Maintenance and Money. Click a person to open their file in a side
   panel (Overview, Application, Lease, Money, Messages, History). Every step can be done
   right there: reply, book or move a tour, approve or deny with the numbers in front of
@@ -59,20 +68,24 @@ any page to search people, homes and repair jobs. Escape closes whatever is open
   whether they went back to their system, late fees that break NC rules, every
   resident's ledger (opens in a pop-up), deposits, and a month-end close checklist
   that checks your data live, and owner statements per property (rent billed and
-  collected, the management fee, repairs, net to the owner) that print or save as PDF.
+  collected, the management fee from each owner's terms, leasing fees, repairs and the
+  repair markup, net to the owner) that print or save as PDF. "Edit the owner's terms"
+  sets the fee (a percent with a minimum, or a flat amount per rented home), the leasing
+  fee and the repair markup. Collections come from payments the connected systems report.
   Bank and bills are marked as not connected yet.
 - **Reports:** overview, rent roll, who owes, leases ending, data problems.
 - **Setup:** connections (and changes waiting to go back to them) and users and roles.
 
-**View as:** the menu at the bottom left switches between made-up staff (owner,
+**View as** (demo only, owner only): the menu at the bottom left switches between made-up staff (owner,
 regional manager, property manager, leasing agent, accountant, maintenance supervisor,
 technician, vendor). Each sees only their role's pages and buttons, and only their
 properties. Pick Tomas or Quinn (technicians) to see "My jobs", or Bright Line
 Plumbing or Polar Air HVAC (vendors) to accept a job, book it and send an invoice. **Users and roles** (as the owner) shows the full permission table.
 
-**Resident portal: http://localhost:3000/renter**
+**Resident portal**
 
-Pick a person to see their phone view. A dark card on top shows where they are on the
+Sign in as a resident to see their phone view (they see only their own home). In the
+demo, staff can also open http://localhost:3000/renter and pick anyone. A dark card on top shows where they are on the
 path (tour, apply, decision, sign, move in, pay rent) and the one next step comes
 right under it. Everything else (costs, lease, documents, balance, autopay, history)
 is a row that opens a sheet from the bottom. Residents get a menu bar at the bottom:
@@ -113,8 +126,11 @@ src/web/accounting.ts         Accounting area: overview, receivables, payments, 
 src/web/search.ts             search (Command K)
 src/web/reports.ts            report and connection pages
 src/web/people.ts             users and roles page, View as menu
+src/web/brief.ts              the morning brief, written from your data
 src/web/work.ts               maintenance board, technician and vendor views, work order page, resident repair pages
 src/auth/roles.ts             roles, permissions, property limits, demo staff
+src/auth/session.ts           sign-in: password hashes, sessions, try limits
+src/ops/owners.ts             owner terms: management fee, leasing fee, repair markup
 public/fonts/                 Inter and Instrument Serif (SIL Open Font License), served from the app
 docs/MODULES.md               module map and build order
 src/demo-data.ts              loads the sample data for the demo and the web page
@@ -138,11 +154,15 @@ in `capabilities.write`. Register it in `src/registry.ts` and add tests against 
 - Every sync is a full pull. Change tracking is by content hash. Incremental pulls come later.
 - The web app runs on sample data and keeps changes in memory, so an online copy resets
   every time it restarts. It isn't wired to a real config yet.
-- The morning brief is written by rules, not an AI model. The owner statement fee is a
-  flat 6% placeholder, and where a system only sends what's still owed, collections are
-  estimated (and labeled as estimated).
+- The morning brief is written by rules, not an AI model. A real AI summary needs a
+  pay-per-use API key (a Claude subscription can't power a hosted app).
+- Owner terms are sample terms. Where a connected system sends no payments, collections
+  are estimated (and labeled as estimated). The Rentvine payment fields are a best guess
+  and need checking against a live account.
 - Payments, screening, e-signature and messages are simulated. Real ones need partners
   (a payment processor, a screening company, an e-signature service), each with its own account.
 - The North Carolina rules in `src/ops/rules.ts` come from the statutes but need a
   lawyer's review before real use.
-- No sign-in yet: "View as" stands in for it, and the resident portal lets you pick any renter.
+- Sign-in is email and password only. Google or Microsoft sign-in, password reset by
+  email, two-step codes and a staff invite screen come later. Accounts live in the
+  sample database, so they reset when the app restarts.

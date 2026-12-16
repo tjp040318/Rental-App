@@ -3,17 +3,17 @@
 // the month-end close; a pop-up holds one resident's full ledger.
 import type { WebContext } from './context.ts';
 import { can, households, feeIssues, seesPropName, seesProp, propertyOfRecord } from './context.ts';
-import { esc, card, chip, stat, table, tabs, overlay, avatar, APP_NAME } from './ui.ts';
+import { esc, card, chip, stat, table, tabs, overlay, avatar, APP_NAME, form, field, input, button } from './ui.ts';
 import { balance, unitInfo, money, fmtDate, fmtWhen, METHOD_LABEL } from '../ops/leasing.ts';
 import { rentRoll, delinquency, dataChecks } from '../product/reports.ts';
 import { openHref } from './panel.ts';
 import { work } from '../ops/maintenance.ts';
 import type { Property, Unit, Lease, LedgerEntry } from '../model.ts';
 
-/** The management fee taken from rent collected. A placeholder until each owner's contract sets it. */
-export const MGMT_FEE_RATE = 0.06;
+import { contractFor, managementFee, feeLabel } from '../ops/owners.ts';
+import type { OwnerContract } from '../ops/owners.ts';
 
-export interface OwnerStatement { propertyId: string; name: string; month: string; billedCents: number; collectedCents: number; collectedHereCents: number; feeCents: number; repairsCents: number; repairs: { title: string; cents: number }[]; netCents: number; owedCents: number; units: number; occupied: number; estimated: boolean }
+export interface OwnerStatement { propertyId: string; name: string; month: string; billedCents: number; collectedCents: number; collectedHereCents: number; feeCents: number; repairsCents: number; repairs: { title: string; cents: number }[]; netCents: number; owedCents: number; units: number; occupied: number; estimated: boolean; contract: OwnerContract; contractIsDefault: boolean; leases: number; leasingFeesCents: number; markupCents: number }
 
 /** One statement per property for the month that holds `today`: what was billed, collected, spent and sent on. */
 export function ownerStatements(c: WebContext): OwnerStatement[] {
@@ -44,27 +44,50 @@ export function ownerStatements(c: WebContext): OwnerStatement[] {
     const fixed = wos.filter((w) => w.propertyId === p.id && w.invoiceCents && (w.doneAt ?? w.closedAt ?? w.createdAt).slice(0, 7) === month);
     const repairs = fixed.map((w) => ({ title: w.title, cents: w.invoiceCents! }));
     const repairsCents = repairs.reduce((s, r) => s + r.cents, 0);
-    const feeCents = Math.round(collectedCents * MGMT_FEE_RATE);
+    const { contract, isDefault } = contractFor(x, p);
+    const feeCents = managementFee(contract, collectedCents, occ.length);
+    const newLeases = x.ops.all().filter((h) => h.lease?.countersignedAt?.slice(0, 7) === month && unitInfo(x, h.unitId)?.property.id === p.id).length;
+    const leasingFeesCents = newLeases * contract.leasingFeeCents;
+    const markupCents = Math.round((repairsCents * contract.repairMarkup) / 10000);
     const owedCents = dq.filter((d) => d.property === p.name).reduce((s, d) => s + d.owedCents, 0);
-    return { propertyId: p.id, name: p.name, month, billedCents, collectedCents, collectedHereCents: here, feeCents, repairsCents, repairs, netCents: collectedCents - feeCents - repairsCents, owedCents, units: mine.length, occupied: occ.length, estimated };
+    return { propertyId: p.id, name: p.name, month, billedCents, collectedCents, collectedHereCents: here, feeCents, repairsCents, repairs, netCents: collectedCents - feeCents - leasingFeesCents - repairsCents - markupCents, owedCents, units: mine.length, occupied: occ.length, estimated, contract, contractIsDefault: isDefault, leases: newLeases, leasingFeesCents, markupCents };
   });
 }
 
 const monthName = (m: string) => new Date(`${m}-01T12:00:00Z`).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-function statementCard(s: OwnerStatement): string {
+function statementCard(s: OwnerStatement, canEdit: boolean): string {
   const line = (label: string, cents: number, cls = '') => `<div class="sline${cls ? ' ' + cls : ''}"><span>${esc(label)}</span><span class="num">${esc(money(cents))}</span></div>`;
   return `<article class="statement" id="st-${esc(s.propertyId)}">
-    <header><div><div class="eyebrow">Owner statement · ${esc(monthName(s.month))}</div><h3>${esc(s.name)}</h3><div class="small muted">${s.occupied} of ${s.units} homes rented</div></div><div class="snet"><div class="statlabel">Due to owner</div><div class="statvalue">${esc(money(s.netCents))}</div></div></header>
+    <header><div><div class="eyebrow">Owner statement · ${esc(monthName(s.month))}</div><h3>${esc(s.name)}</h3><div class="small muted">${esc(s.contract.owner)} · ${s.occupied} of ${s.units} homes rented</div></div><div class="snet"><div class="statlabel">Due to owner</div><div class="statvalue">${esc(money(s.netCents))}</div></div></header>
     ${line('Rent billed', s.billedCents)}
     ${line(`Rent collected${s.estimated ? ', estimated' : ''}${s.collectedHereCents ? ` (${money(s.collectedHereCents)} taken in ${APP_NAME})` : ''}`, s.collectedCents)}
-    ${line(`Management fee (${Math.round(MGMT_FEE_RATE * 1000) / 10}%)`, -s.feeCents, 'minus')}
+    ${line(`Management fee (${feeLabel(s.contract)}${s.contract.minimumCents ? `, at least ${money(s.contract.minimumCents)}` : ''})`, -s.feeCents, 'minus')}
+    ${s.leases ? line(`Leasing fees (${s.leases} new lease${s.leases === 1 ? '' : 's'} at ${money(s.contract.leasingFeeCents)})`, -s.leasingFeesCents, 'minus') : ''}
     ${line(`Repairs${s.repairs.length ? ` (${s.repairs.length})` : ''}`, -s.repairsCents, 'minus')}
     ${s.repairs.length ? `<ul class="srepairs">${s.repairs.map((r) => `<li><span>${esc(r.title)}</span><span class="num">${esc(money(r.cents))}</span></li>`).join('')}</ul>` : ''}
+    ${s.contract.repairMarkup ? line(`Repair markup (${s.contract.repairMarkup / 100}%)`, -s.markupCents, 'minus') : ''}
     ${line('Net to owner', s.netCents, 'total')}
+    ${s.contractIsDefault ? `<p class="note warn small" style="margin:10px 0 0">No contract on file, so this uses an ${feeLabel(s.contract)} placeholder. Add the owner's terms to fix it.</p>` : ''}
     ${s.estimated ? `<p class="small muted" style="margin:10px 0 0">This property's system only sends what is still owed, so collections are rent billed minus this month's unpaid charges. Connect its payments for exact figures.</p>` : ''}
     ${s.owedCents ? `<p class="small muted" style="margin:10px 0 0">Residents still owe ${esc(money(s.owedCents))} here. It shows up once it's paid.</p>` : ''}
+    ${canEdit ? `<div class="sfoot"><a class="btn ghost" href="#contract-${esc(s.propertyId)}">Edit the owner's terms</a>${s.contract.updatedBy ? `<span class="small muted">Last changed by ${esc(s.contract.updatedBy)}</span>` : ''}</div>` : ''}
   </article>`;
+}
+
+function contractPopup(s: OwnerStatement): string {
+  const k = s.contract;
+  const pct = (v: number) => String(v / 100);
+  const body = form('owner_contract', s.propertyId, '/accounting?tab=owners', `
+    ${field('Owner', input('owner', { value: s.contractIsDefault ? '' : k.owner, required: true }))}
+    <div class="radio">${([['percent', 'Percent of rent collected'], ['per_home', 'Flat fee per rented home']] as const).map(([v, l]) => `<label><input type="radio" name="feeKind" value="${v}"${k.feeKind === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
+    <div class="grid2">${field('Fee (percent, or dollars per home)', input('feeRate', { value: k.feeKind === 'percent' ? pct(k.feeRate) : (k.feeRate / 100).toFixed(2), required: true }))}
+    ${field('Minimum each month ($)', input('minimum', { value: (k.minimumCents / 100).toFixed(2) }))}
+    ${field('Fee per new lease ($)', input('leasingFee', { value: (k.leasingFeeCents / 100).toFixed(2) }))}
+    ${field('Markup on repairs (%)', input('repairMarkup', { value: pct(k.repairMarkup) }))}</div>
+    <p class="small muted">Statements for ${esc(s.name)} use these right away. Earlier statements aren't changed.</p>
+    <div class="btnrow">${button('Save the terms', 'primary', 'data-busy="Saving"')}<a class="btn ghost" href="#">Cancel</a></div>`);
+  return overlay(`contract-${s.propertyId}`, `${s.name}: owner's terms`, body, 'modal');
 }
 
 
@@ -170,8 +193,8 @@ export function accountingPage(c: WebContext, url: URL): { body: string; tabs: s
   } else if (tab === 'owners') {
     const sts = ownerStatements(c);
     const net = sts.reduce((t, s) => t + s.netCents, 0);
-    body = `<div class="printbar"><p class="muted" style="margin:0">${sts.length} statement${sts.length === 1 ? '' : 's'} for ${esc(monthName(c.today.slice(0, 7)))} so far, ${esc(money(net))} to owners in all. The fee rate is a placeholder until each owner's contract sets it.</p><button type="button" class="btn secondary" data-print>Print or save as PDF</button></div>
-    <div class="statements">${sts.map(statementCard).join('') || '<p class="muted">No properties you can see.</p>'}</div>`;
+    body = `<div class="printbar"><p class="muted" style="margin:0">${sts.length} statement${sts.length === 1 ? '' : 's'} for ${esc(monthName(c.today.slice(0, 7)))} so far, ${esc(money(net))} to owners in all. Fees come from each owner's terms.</p><button type="button" class="btn secondary" data-print>Print or save as PDF</button></div>
+    <div class="statements">${sts.map((st) => statementCard(st, books)).join('') || '<p class="muted">No properties you can see.</p>'}</div>${books ? sts.map(contractPopup).join('') : ''}`;
   } else if (tab === 'close') {
     body = `<div class="split"><div>${card(`<ul class="closelist">${steps.map((s) => `<li><span class="tick${s.done ? ' on' : ''}">${s.done ? '✓' : ''}</span><div><strong>${esc(s.label)}</strong><div class="small muted">${esc(s.note)}</div></div></li>`).join('')}</ul>`)}</div><div>${closeCard}<p class="note">The first four steps are checked live against your data. The last two need connections that come in later rounds.</p></div></div>`;
   }

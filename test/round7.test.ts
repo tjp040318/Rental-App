@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { loadWebDemo, render, post, gateOk } from '../src/web.ts';
 import type { WebContext } from '../src/web.ts';
 import { findUser } from '../src/auth/roles.ts';
-import { ownerStatements, MGMT_FEE_RATE } from '../src/web/accounting.ts';
+import { ownerStatements } from '../src/web/accounting.ts';
+import { managementFee } from '../src/ops/owners.ts';
 import { messages } from '../src/ops/messages.ts';
 import { balance } from '../src/ops/leasing.ts';
 
@@ -99,8 +100,8 @@ test('owner statements: collected minus fee and repairs is what the owner gets',
   const sts = ownerStatements(as('avery'));
   assert.ok(sts.length >= 3);
   for (const s of sts) {
-    assert.equal(s.feeCents, Math.round(s.collectedCents * MGMT_FEE_RATE));
-    assert.equal(s.netCents, s.collectedCents - s.feeCents - s.repairsCents);
+    assert.equal(s.feeCents, managementFee(s.contract, s.collectedCents, s.occupied));
+    assert.equal(s.netCents, s.collectedCents - s.feeCents - s.leasingFeesCents - s.repairsCents - s.markupCents);
   }
   assert.ok(page('lena', '/accounting?tab=owners').includes('class="statement"'));
   assert.ok(!page('kim', '/accounting?tab=owners').includes('class="statement"'), 'only people with the books see statements');

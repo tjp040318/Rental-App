@@ -4,14 +4,23 @@ import type { Ops, Availability, LateFeeIssue } from '../ops/leasing.ts';
 import { availability, lateFeeIssues, unitInfo } from '../ops/leasing.ts';
 import type { Household } from '../ops/types.ts';
 import type { User, Perm } from '../auth/roles.ts';
-import { DEFAULT_USER, can as userCan, seesProperty } from '../auth/roles.ts';
+import { DEFAULT_USER, can as userCan, seesProperty, findUser } from '../auth/roles.ts';
 import type { Property, Unit, Lease } from '../model.ts';
+import type { Session } from '../auth/session.ts';
 
-export interface WebContext { store: Store; today: string; connections: Connection[]; x: Ops; user?: User }
+/**
+ * `session` is who signed in (set by the server; tests that call render directly leave it out).
+ * `demo` turns on the sample-data conveniences: one-click sample sign-ins, "View as" for the owner,
+ * and staff previews of the renter app.
+ */
+export interface WebContext { store: Store; today: string; connections: Connection[]; x: Ops; user?: User; session?: Session; demo?: boolean }
 
 export const userOf = (c: WebContext): User => c.user ?? DEFAULT_USER;
 export const can = (c: WebContext, p: Perm) => userCan(userOf(c), p);
 export const staffName = (c: WebContext) => userOf(c).name;
+
+/** "View as" is a demo switch for the owner only. Without a session (tests, scripts) it stays on. */
+export const viewAsAllowed = (c: WebContext) => !c.session || (!!c.demo && c.session.kind === 'staff' && findUser(c.session.subject)?.role === 'owner');
 
 /** The property a household belongs to. Leads with no home picked yet are visible to anyone who works leads. */
 export const householdProperty = (c: WebContext, h: Household) => unitInfo(c.x, h.unitId)?.property.id;

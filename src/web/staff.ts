@@ -13,6 +13,7 @@ import type { Household, Stage } from '../ops/types.ts';
 import { CRITERIA_TEXT, FEES, ncLateFeeCapCents, fullMonthlyCents, addDays } from '../ops/rules.ts';
 import { unreadFromRenters, TEMPLATES } from '../ops/messages.ts';
 import { householdRepairs, workAlerts } from './work.ts';
+import { morningBrief } from './brief.ts';
 import { householdDrawer, openHref, STEP_INDEX, STAGE_CHIP, history, historyList, personCell } from './panel.ts';
 export { householdDrawer, openHref, STEP_INDEX } from './panel.ts';
 import { rentRoll } from '../product/reports.ts';
@@ -79,7 +80,7 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
   const side = leasing ? `${card(`<div class="eyebrow">Tours coming up</div>${tours.length ? `<ul class="closelist">${tours.map((h) => `<li>${avatar(h.name)}<div style="min-width:0"><a href="${esc(openHref(base, h.id))}"><strong>${esc(h.name)}</strong></a><div class="small muted">${esc(fmtWhen(h.tour!.at))} · ${esc(tourKindLabel(h.tour!.kind))}</div></div></li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No tours booked.</p>'}`)}
     ${card(`<div class="eyebrow">Move-ins coming up</div>${moving.length ? `<ul class="closelist">${moving.map((h) => `<li>${avatar(h.name)}<div style="min-width:0"><a href="${esc(openHref(base, h.id))}"><strong>${esc(h.name)}</strong></a><div class="small muted">${esc(fmtDate(h.lease!.startDate))} · ${esc(unitInfo(x, h.unitId)?.label.replace(', unit', ' ') ?? '')}</div></div></li>`).join('')}</ul>` : '<p class="muted" style="margin:0">None scheduled.</p>'}`)}` : '';
 
-  const brief = morningBrief(c, { mine, tours, moving, owed, fees, repairs, base });
+  const brief = morningBrief(c, { mine, tours, moving, owed, fees, repairs, base, openHref });
   const first = userOf(c).name.split(' ')[0];
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
@@ -101,38 +102,6 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
  * what's coming, and where to start. In this demo it's written by rules, not a model,
  * so it never says anything the data doesn't support.
  */
-function morningBrief(c: WebContext, d: { mine: Todo[]; tours: Household[]; moving: Household[]; owed: { h: Household; b: { owedCents: number } }[]; fees: unknown[]; repairs: { title: string; tone: string }[]; base: string }): string {
-  const { x } = c;
-  const lines: { weight: number; text: string }[] = [];
-  const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-  const decide = d.mine.filter((t) => /^Decide on/.test(t.title));
-  const hours = (at: string) => Math.max(1, Math.round((Date.parse(x.now()) - Date.parse(at)) / 36e5));
-  if (decide.length) {
-    const h = x.ops.get(decide[0].householdId!)!;
-    lines.push({ weight: 10, text: `${plural(decide.length, 'application')} ${decide.length === 1 ? 'is' : 'are'} waiting on your decision; ${h.name.split(' ')[0]}'s has waited ${plural(hours(h.application!.submittedAt), 'hour')}.` });
-  }
-  const replies = d.mine.filter((t) => /^Reply to/.test(t.title));
-  if (replies.length) lines.push({ weight: 9, text: `${plural(replies.length, 'new lead')} ${replies.length === 1 ? 'hasn\'t' : 'haven\'t'} heard back yet. The sooner they hear back, the more likely they are to book a tour.` });
-  const sign = d.mine.filter((t) => /^Countersign|^Send .* the lease|^Hand .* the keys/.test(t.title));
-  if (sign.length) lines.push({ weight: 8, text: `${plural(sign.length, 'lease step')} ${sign.length === 1 ? 'is' : 'are'} ready for you: ${sign.map((t) => t.title.charAt(0).toLowerCase() + t.title.slice(1)).join('; ')}.` });
-  const bad = d.repairs.filter((r) => r.tone === 'bad');
-  if (d.repairs.length) lines.push({ weight: bad.length ? 9.5 : 6, text: `Maintenance has ${plural(d.repairs.length, 'job')} to watch${bad.length ? `, ${bad.length} of them urgent (${bad[0].title.toLowerCase()})` : ''}.` });
-  const unread = [...unreadFromRenters(x)].filter(([id]) => c.x.ops.get(id) && seesHousehold(c, c.x.ops.get(id)!)).reduce((s, [, n]) => s + n, 0);
-  if (unread && can(c, 'messages')) lines.push({ weight: 7, text: `${plural(unread, 'message')} from renters ${unread === 1 ? 'is' : 'are'} unread.` });
-  const todayTours = d.tours.filter((h) => h.tour!.at.slice(0, 10) === c.today);
-  if (d.tours.length) lines.push({ weight: 5, text: todayTours.length ? `${plural(todayTours.length, 'tour')} today, the first at ${fmtWhen(todayTours[0].tour!.at).split(' at ')[1]}.` : `Next tour: ${d.tours[0].name} on ${fmtWhen(d.tours[0].tour!.at)}.` });
-  const soon = d.moving.filter((h) => h.lease!.startDate <= addDays(c.today, 7));
-  if (soon.length) lines.push({ weight: 6.5, text: `${soon.map((h) => h.name.split(' ')[0]).join(' and ')} ${soon.length === 1 ? 'moves' : 'move'} in within a week.` });
-  if (d.owed.length) lines.push({ weight: 4, text: `${plural(d.owed.length, 'household')} owe ${money(d.owed.reduce((s, r) => s + r.b.owedCents, 0))} in all.` });
-  if (d.fees.length) lines.push({ weight: 7.5, text: `${plural(d.fees.length, 'late fee')} in a connected system ${d.fees.length === 1 ? 'breaks' : 'break'} North Carolina's limit and should be fixed there.` });
-  if (!lines.length) return '';
-  const top = lines.sort((a, b) => b.weight - a.weight).slice(0, 4);
-  const start = d.mine[0];
-  const startHref = start?.householdId ? openHref(d.base, start.householdId) : start?.href;
-  return `<section class="brief"><div class="bhead"><span class="spark" aria-hidden="true">✦</span><span>Today in brief</span><span class="bnote">Written automatically from your data</span></div>
-    <p>${top.map((l) => esc(l.text)).join(' ')}</p>${start ? `<a class="bstart" href="${esc(startHref ?? '/')}">Start with: ${esc(start.title)} →</a>` : ''}</section>`;
-}
-
 export function pipelinePage(c: WebContext, url: URL): { body: string; panel: string } {
   const { x } = c;
   const openId = url.searchParams.get('open') ?? undefined;

@@ -16,6 +16,7 @@ export function startRentvineMock(opts: MockOptions): Promise<{ server: Server; 
     '/api/manager/properties/export': opts.data.properties,
     '/api/manager/properties/units/export': opts.data.units,
     '/api/manager/leases/export': opts.data.leases,
+    ...(opts.data.transactions ? { '/api/manager/accounting/transactions/search': opts.data.transactions } : {}),
   };
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');

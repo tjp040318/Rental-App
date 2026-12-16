@@ -75,7 +75,7 @@ export const icon = (name: string, size = 17) => ICON_PATHS[name] ? `<svg class=
 export const initials = (name: string) => name.split(/[\s&]+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 export const avatar = (name: string, cls = '') => `<span class="avatar ${cls}" aria-hidden="true">${esc(initials(name))}</span>`;
 
-export function staffPage(opts: { path: string; title: string; sub?: string; eyebrow?: string; actions?: string; tabs?: string; panel?: string; body: string; url: URL; nav: NavGroup[]; today: string; who?: string; userName?: string; viewAs?: string; search?: boolean }): string {
+export function staffPage(opts: { path: string; title: string; sub?: string; eyebrow?: string; actions?: string; tabs?: string; panel?: string; body: string; url: URL; nav: NavGroup[]; today: string; who?: string; userName?: string; viewAs?: string; search?: boolean; signedIn?: boolean; preview?: boolean }): string {
   const groups = opts.nav.map((g) => `<div class="navgroup">${g.title ? `<div class="navtitle">${esc(g.title)}</div>` : ''}${
     g.items.map((i) => {
       const on = i.match ? i.match(opts.path) : opts.path === i.href;
@@ -85,18 +85,45 @@ export function staffPage(opts: { path: string; title: string; sub?: string; eye
   return `${head(opts.title)}<body class="staff">
 <aside class="rail"><a class="brand" href="/">${mark}<span>${APP_NAME}</span></a>${search}${groups}
 <div class="railfoot"><div class="whocard">${avatar(opts.userName ?? opts.who ?? 'Office', 'dark')}<div><div class="wname">${esc(opts.userName ?? 'Leasing office')}</div><div class="wrole">${esc((opts.who ?? '').split(' · ').slice(1).join(' · '))}</div></div></div>
-${opts.viewAs ?? ''}<a class="swap" href="/renter">Open the resident portal →</a></div></aside>
+${opts.viewAs ?? ''}${opts.preview === false ? '' : `<a class="swap" href="/renter">Open the resident portal →</a>`}${opts.signedIn ? signOutForm('railout') : ''}</div></aside>
 <main class="desk"><div class="top"><div>${opts.eyebrow ? `<div class="eyebrow">${esc(opts.eyebrow)}</div>` : ''}<h1>${esc(opts.title)}</h1>${opts.sub ? `<div class="sub">${opts.sub}</div>` : ''}</div>${opts.actions ? `<div class="topact">${opts.actions}</div>` : ''}</div>
 ${opts.tabs ?? ''}${flash(opts.url)}${opts.body}
 <footer>Sample data on your computer, as of ${esc(opts.today)}. Payments, screening and messages are simulated: nothing is charged or sent.</footer></main>
 ${opts.panel ?? ''}${KEYS}</body></html>`;
 }
 
-export function renterPage(opts: { title: string; body: string; url: URL; who?: string; back?: string; bar?: string }): string {
+/** `resident` means a resident signed in: no switching people, no way to the staff side, and a Sign out button. */
+export function renterPage(opts: { title: string; body: string; url: URL; who?: string; back?: string; bar?: string; resident?: boolean; home?: string }): string {
+  const links = opts.resident ? signOutForm('ghostout') : `<a href="/renter" class="ghostlink">Switch person</a><a href="/" class="ghostlink">Staff view</a>`;
   return `${head(opts.title)}<body class="renter${opts.bar ? ' hasbar' : ''}">
-<header class="rtop"><a class="brand" href="/renter">${mark}<span>${APP_NAME}</span></a><div class="rtopr">${opts.who ? `<span class="pill">${esc(opts.who)}</span>` : ''}<a href="/renter" class="ghostlink">Switch person</a><a href="/" class="ghostlink">Staff view</a></div></header>
+<header class="rtop"><a class="brand" href="${opts.home ?? '/renter'}">${mark}<span>${APP_NAME}</span></a><div class="rtopr">${opts.who ? `<span class="pill">${esc(opts.who)}</span>` : ''}${links}</div></header>
 <main class="phone">${opts.back ? `<a class="backlink" href="${opts.back}">← Back</a>` : ''}${flash(opts.url)}${opts.body}
 <footer>Demo with made-up people. Payments, screening and messages are simulated.</footer></main>${opts.bar ?? ''}${KEYS}</body></html>`;
+}
+
+const signOutForm = (cls: string) => `<form method="post" action="/signout" class="${cls}"><button class="linkbtn" type="submit">Sign out</button></form>`;
+
+/** One sample sign-in button for the demo. */
+export interface DemoAccount { email: string; name: string; group: string; note?: string }
+
+/** The sign-in page. With `demo`, sample accounts sign in with one click. */
+export function signinPage(o: { error?: string; email?: string; next?: string; demo?: DemoAccount[]; demoPassword?: string }): string {
+  const next = o.next ? `<input type="hidden" name="next" value="${esc(o.next)}">` : '';
+  const groups = [...new Set((o.demo ?? []).map((d) => d.group))];
+  const demo = o.demo?.length ? `<section class="demoacc"><div class="dahead"><span class="eyebrow">Sample accounts</span><span class="small dim">Made-up people. Each one sees only what their role allows.</span></div>
+    ${groups.map((g) => `<div class="dagroup"><div class="dalabel">${esc(g)}</div><div class="dagrid">${(o.demo ?? []).filter((d) => d.group === g).map((d) =>
+      `<form method="post" action="/signin">${next}<input type="hidden" name="email" value="${esc(d.email)}"><input type="hidden" name="password" value="${esc(o.demoPassword ?? '')}"><button class="dabtn" type="submit">${avatar(d.name)}<span><strong>${esc(d.name.split(',')[0])}</strong><span class="dim">${esc(d.note ?? '')}</span></span></button></form>`).join('')}</div></div>`).join('')}
+    <p class="small dim" style="margin:10px 0 0">Or type any sample email above. Every sample password is <code>${esc(o.demoPassword ?? '')}</code>.</p></section>` : '';
+  return `${head('Sign in')}<body class="signin"><main class="signbox">
+<div class="signbrand">${mark}<span>${APP_NAME}</span></div>
+<h1>Welcome back</h1><p class="sub">Sign in to your company or resident account.</p>
+${o.error ? `<div class="flash bad signerr" role="alert"><span class="tmark" aria-hidden="true">!</span><span>${esc(o.error)}</span></div>` : ''}
+<form method="post" action="/signin" class="signform">${next}
+${field('Email', `<input class="input" type="email" name="email" autocomplete="username" required autofocus value="${esc(o.email ?? '')}">`)}
+${field('Password', `<input class="input" type="password" name="password" autocomplete="current-password" required>`)}
+<button class="btn primary signgo" type="submit" data-busy="Signing in…">Sign in</button></form>
+${demo}
+<footer>Sessions end after 12 hours or when you sign out.</footer></main>${KEYS}</body></html>`;
 }
 
 /** A row of tabs. Each tab is a plain link, so the page works without scripts and every view has its own address. */
@@ -473,6 +500,24 @@ tr.picked{background:var(--accent-air)}tr.picked:hover{background:var(--accent-a
 .sline{display:flex;justify-content:space-between;gap:12px;padding:6px 0}.sline .num,.srepairs .num{font-variant-numeric:tabular-nums}
 .sline.minus .num{color:var(--ink-2)}.sline.total{border-top:1px solid var(--hair-2);margin-top:6px;padding-top:10px;font-weight:650;font-size:15px}
 .srepairs{list-style:none;margin:0 0 4px;padding:0 0 0 14px;font-size:12.5px;color:var(--ink-3)}.srepairs li{display:flex;justify-content:space-between;padding:2px 0}
+/* Sign-in */
+body.signin{min-height:100vh;display:grid;place-items:center;padding:40px 16px;background:radial-gradient(1200px 600px at 15% -10%,rgba(94,196,182,.16),transparent 60%),radial-gradient(900px 500px at 110% 110%,rgba(14,26,25,.10),transparent 60%),var(--ground)}
+.signbox{width:100%;max-width:460px;background:var(--raised);border:1px solid var(--hair);border-radius:20px;padding:34px 32px 22px;box-shadow:var(--lift-2);animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
+.signbrand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.01em;margin-bottom:26px}
+.signbox h1{font-family:var(--serif);font-weight:400;font-size:38px;line-height:1.05;letter-spacing:-.015em}.signbox .sub{color:var(--ink-2);margin:6px 0 20px}
+.signform .input{width:100%}.signgo{width:100%;justify-content:center;margin-top:6px;padding:11px 14px}
+.signerr{margin:0 0 14px;display:flex;gap:10px;align-items:center}
+.demoacc{margin-top:24px;padding-top:18px;border-top:1px solid var(--hair)}.dahead{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}
+.dagroup{margin-top:10px}.dalabel{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);margin-bottom:6px}
+.dagrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.dagrid form{margin:0}
+.dabtn{width:100%;display:flex;gap:9px;align-items:center;text-align:left;font:inherit;font-size:12.5px;background:var(--raised);border:1px solid var(--hair-2);border-radius:12px;padding:7px 9px;cursor:pointer;transition:border-color .15s,transform .15s,box-shadow .15s}
+.dabtn:hover{border-color:var(--accent);transform:translateY(-1px);box-shadow:var(--lift)}.dabtn>span:last-child{display:flex;flex-direction:column;line-height:1.25;min-width:0}.dabtn .dim{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dabtn .avatar{flex:none}
+.signbox footer{margin-top:18px;text-align:center;font-size:12px;color:var(--ink-3)}
+.linkbtn{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
+.ghostout .linkbtn{color:var(--ink-2)}.ghostout .linkbtn:hover{color:var(--accent)}
+.railout{padding:4px 6px 2px}.railout .linkbtn{color:var(--nav-ink-3);font-size:13px;font-weight:600}.railout .linkbtn:hover{color:#fff}
+@media (max-width:480px){.signbox{padding:26px 20px 18px}.dagrid{grid-template-columns:1fr}}
 @media print{.rail,.tabs,.printbar,.toasts,footer,.top .topact,.scrim,.drawer{display:none!important}.desk{padding:0}body{background:#fff}.statements{display:block}.statement{box-shadow:none;break-inside:avoid;margin-bottom:18px;animation:none}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-delay:0ms!important;transition-duration:1ms!important}@view-transition{navigation:none}}
 `;

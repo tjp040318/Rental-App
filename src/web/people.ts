@@ -1,6 +1,6 @@
 // Users and roles (company portal) and the maintenance portal's first screen.
 import type { WebContext } from './context.ts';
-import { userOf, can } from './context.ts';
+import { userOf, can, viewAsAllowed } from './context.ts';
 import { esc, card, chip, table } from './ui.ts';
 import { ROLES, USERS, PERM_LABEL, PERM_ORDER, role, findUser } from '../auth/roles.ts';
 import type { Portal, User } from '../auth/roles.ts';
@@ -17,6 +17,7 @@ export function propertyNames(c: WebContext, u: User): string {
 
 /** The "View as" menu at the bottom of the left rail. */
 export function viewAs(c: WebContext, path: string): string {
+  if (!viewAsAllowed(c)) return '';
   const u = userOf(c);
   const groups = (['company', 'maintenance'] as Portal[]).map((p) => `<optgroup label="${esc(PORTAL_LABEL[p])}">${USERS.filter((x) => role(x.role).portal === p)
     .map((x) => `<option value="${esc(x.id)}"${x.id === u.id ? ' selected' : ''}>${esc(x.name)}, ${esc(role(x.role).label.toLowerCase())}</option>`).join('')}</optgroup>`).join('');
@@ -36,7 +37,7 @@ export function usersPage(c: WebContext): string {
   const rows = USERS.map((u) => {
     const r = role(u.role);
     return [`<strong>${esc(u.name)}</strong>${u.title ? ` <span class="dim small">${esc(u.title)}</span>` : ''}`, esc(r.label), chip(PORTAL_LABEL[r.portal].replace(' portal', ''), r.portal === 'company' ? 'teal' : 'indigo'),
-      esc(propertyNames(c, u)), `<a href="/as?user=${esc(u.id)}&amp;back=/">View as →</a>`];
+      esc(propertyNames(c, u)), viewAsAllowed(c) ? `<a href="/as?user=${esc(u.id)}&amp;back=/">View as →</a>` : ''];
   });
   return `<p class="muted" style="margin-top:-6px">Each person has one role, and sees only the properties they're assigned to. Residents and applicants sign in to the resident portal and see only their own household.</p>
     ${table(['Person', 'Role', 'Portal', 'Properties', ''], rows)}

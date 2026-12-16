@@ -8,13 +8,18 @@ import { join, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { WebContext } from './web/context.ts';
-import { userOf, can, staffName, seesHousehold } from './web/context.ts';
+import { userOf, can, staffName, seesHousehold, seesProp, viewAsAllowed } from './web/context.ts';
+import type { Property } from './model.ts';
+import { saveContract, seedOwners } from './ops/owners.ts';
 import { usersPage, viewAs } from './web/people.ts';
 import { workHome, workOrderPage, seesWork, workAct, workAlerts, reportPage, residentWorkPage } from './web/work.ts';
 import { work } from './ops/maintenance.ts';
-import { role, findUser, ACTION_PERM, whoCan } from './auth/roles.ts';
+import { role, findUser, ACTION_PERM, whoCan, USERS } from './auth/roles.ts';
 import type { Perm } from './auth/roles.ts';
-import { esc, staffPage, renterPage, tabs } from './web/ui.ts';
+import { esc, staffPage, renterPage, tabs, signinPage } from './web/ui.ts';
+import type { DemoAccount } from './web/ui.ts';
+import { Auth, SESSION_COOKIE, SESSION_HOURS, cookie, sessionUser, seedDemoAccounts, demoStaffEmail } from './auth/session.ts';
+import type { Session } from './auth/session.ts';
 import { accountingPage } from './web/accounting.ts';
 import { searchPage } from './web/search.ts';
 import { inboxPage, renterMessagesPage, unreadForRenter } from './web/messages.ts';
@@ -120,9 +125,11 @@ function systemFilter(c: WebContext, path: string, system: string): string {
   return `<form method="get" action="${esc(path)}" class="filter"><label class="small muted">Show <select class="input" name="system" onchange="this.form.submit()">${options}</select></label><noscript><button class="btn secondary">Go</button></noscript></form>`;
 }
 
-export interface Out { status: number; type: string; body: string | Buffer; headers?: Record<string, string> }
+export interface Out { status: number; type: string; body: string | Buffer; headers?: Record<string, string | string[]> }
 const html = (body: string, status = 200): Out => ({ status, type: 'text/html; charset=utf-8', body });
 const USER_COOKIE = 'hairent_as';
+/** How the renter pages look for whoever is signed in: a resident gets Sign out and no way to other people. */
+const rmode = (c: WebContext) => c.session?.kind === 'resident' ? { resident: true, home: `/renter/${c.session.subject}` } : {};
 const redirect = (to: string): Out => ({ status: 303, type: 'text/plain', body: '', headers: { Location: to } });
 
 /** Builds the response for a GET. Exported so tests can call it without a server. */
@@ -134,11 +141,12 @@ export function render(c: WebContext, rawUrl: string): Out {
   const company = r.portal === 'company';
   const page = (title: string, body: string, status = 200, sub?: string, actions?: string, more: { panel?: string; tabs?: string; eyebrow?: string } = {}) =>
     html(staffPage({ path, title, sub, actions, body, url, nav: nav(c), today: c.today, who: `${u.name} · ${r.label}${u.title ? ` · ${u.title}` : ''}`, userName: u.name, viewAs: viewAs(c, path),
-      search: company, tabs: more.tabs ?? sectionTabs(c, path, url), panel: more.panel, eyebrow: more.eyebrow }), status);
+      signedIn: !!c.session, preview: !c.session || !!c.demo, search: company, tabs: more.tabs ?? sectionTabs(c, path, url), panel: more.panel, eyebrow: more.eyebrow }), status);
   const staff = (title: string, body: string, sub?: string, actions?: string, more: { panel?: string; tabs?: string; eyebrow?: string } = {}) => page(title, body, 200, sub, actions, more);
   const notFound = () => page('Page not found', `<p>Nothing here. <a href="${r.home}">Go to your start page</a>.</p>`, 404);
 
   if (path === '/as') {
+    if (!viewAsAllowed(c)) return page('Not available', `<p>"View as" is a demo switch for the owner. <a href="${r.home}">Go to your start page</a>.</p>`, 403);
     const next = findUser(url.searchParams.get('user') ?? '');
     if (!next) return notFound();
     const back = url.searchParams.get('back') ?? '/';
@@ -151,7 +159,7 @@ export function render(c: WebContext, rawUrl: string): Out {
   const rule = PAGE_PERM.find(([re]) => re.test(path));
   if (rule && !rule[1].some((p) => can(c, p)) && !path.startsWith('/fonts/')) {
     if (path === '/' && r.home !== '/') return { status: 303, type: 'text/plain', body: '', headers: { Location: r.home } };
-    return page('Not part of this role', `<p>${esc(u.name)} is a ${esc(r.label.toLowerCase())}, and that role doesn't see this page. <a href="${r.home}">Go to their start page</a>, or use "View as" to switch.</p>`, 403);
+    return page('Not part of this role', `<p>${esc(u.name)} is a ${esc(r.label.toLowerCase())}, and that role doesn't see this page. <a href="${r.home}">Go to their start page</a>${viewAsAllowed(c) ? ', or use "View as" to switch' : ''}.</p>`, 403);
   }
 
   if (path.startsWith('/fonts/')) {
@@ -210,25 +218,25 @@ export function render(c: WebContext, rawUrl: string): Out {
     if (!c.connections.some((x) => x.connector.id === conn)) return notFound();
     return { status: 200, type: 'text/csv; charset=utf-8', body: sendBackCsv(c, conn), headers: { 'Content-Disposition': `attachment; filename="${conn}-changes.csv"` } };
   }
-  if (path === '/renter') return html(renterPage({ title: 'Renter app', body: pickerPage(c), url }));
-  if (path === '/renter/homes') return html(renterPage({ title: 'Find a home', body: homesListing(c), url, back: '/renter' }));
+  if (path === '/renter') return html(renterPage({ ...rmode(c), title: 'Renter app', body: pickerPage(c), url }));
+  if (path === '/renter/homes') return html(renterPage({ ...rmode(c), title: 'Find a home', body: homesListing(c), url, back: '/renter' }));
   const rp = path.match(/^\/renter\/(h\d+)\/repairs\/(new|w\d+)$/);
   if (rp) {
     const h = c.x.ops.get(rp[1]);
     const w = rp[2] === 'new' ? undefined : work(c.x).get(rp[2]);
-    if (h && ['resident', 'moving_in'].includes(h.stage) && rp[2] === 'new') return html(renterPage({ title: 'Report a problem', body: reportPage(c, h), url, who: h.name, back: `/renter/${h.id}`, bar: residentBar(h, 'repairs', unreadForRenter(c, h)) }));
-    if (h && w && w.householdId === h.id) return html(renterPage({ title: w.title, body: residentWorkPage(c, h, w), url, who: h.name, back: `/renter/${h.id}` }));
+    if (h && ['resident', 'moving_in'].includes(h.stage) && rp[2] === 'new') return html(renterPage({ ...rmode(c), title: 'Report a problem', body: reportPage(c, h), url, who: h.name, back: `/renter/${h.id}`, bar: residentBar(h, 'repairs', unreadForRenter(c, h)) }));
+    if (h && w && w.householdId === h.id) return html(renterPage({ ...rmode(c), title: w.title, body: residentWorkPage(c, h, w), url, who: h.name, back: `/renter/${h.id}` }));
     return notFound();
   }
   const rmsg = path.match(/^\/renter\/(h\d+)\/messages$/);
   if (rmsg) {
     const h = c.x.ops.get(rmsg[1]);
-    if (h) return html(renterPage({ title: 'Messages', body: renterMessagesPage(c, h), url, who: h.name, back: `/renter/${h.id}`, bar: residentBar(h, 'messages', 0) }));
+    if (h) return html(renterPage({ ...rmode(c), title: 'Messages', body: renterMessagesPage(c, h), url, who: h.name, back: `/renter/${h.id}`, bar: residentBar(h, 'messages', 0) }));
   }
   const rm = path.match(/^\/renter\/(h\d+)$/);
   if (rm) {
     const h = c.x.ops.get(rm[1]);
-    if (h) return html(renterPage({ title: h.name, body: renterHome(c, h), url, who: h.name, bar: residentBar(h, 'home', unreadForRenter(c, h)) }));
+    if (h) return html(renterPage({ ...rmode(c), title: h.name, body: renterHome(c, h), url, who: h.name, bar: residentBar(h, 'home', unreadForRenter(c, h)) }));
   }
   return notFound();
 }
@@ -337,6 +345,16 @@ export function act(c: WebContext, action: string, f: URLSearchParams): { ok: st
       if (!sent) throw new WorkflowError(`That message doesn't fit anyone you picked${tpl ? ` (${tpl.label.toLowerCase()})` : ''}.`);
       return { ok: `Sent to ${sent} household${sent > 1 ? 's' : ''} (simulated)${skipped ? `. Skipped ${skipped} it didn't fit` : ''}.` };
     }
+    case 'owner_contract': {
+      const p = c.store.get<Property>(id);
+      if (!p || !seesProp(c, p.id)) throw new WorkflowError('That property isn\'t one you look after.');
+      const kind = str(f, 'feeKind') === 'per_home' ? 'per_home' : 'percent';
+      const pctNum = (k: string, label: string) => { const v = Number(str(f, k).replace(/[%\s]/g, '') || '0'); if (!Number.isFinite(v)) throw new WorkflowError(`Enter ${label} as a number.`); return Math.round(v * 100); };
+      saveContract(x, { propertyId: p.id, owner: str(f, 'owner'), feeKind: kind, feeRate: kind === 'percent' ? pctNum('feeRate', 'the fee') : dollars(f, 'feeRate', 'the fee per home'),
+        minimumCents: str(f, 'minimum') ? dollars(f, 'minimum', 'the minimum') : 0, leasingFeeCents: str(f, 'leasingFee') ? dollars(f, 'leasingFee', 'the leasing fee') : 0,
+        repairMarkup: pctNum('repairMarkup', 'the repair markup') }, staffName(c));
+      return { ok: `Saved the owner's terms for ${p.name}.` };
+    }
     case 'autopay': {
       const on = f.get('on') === 'yes';
       setAutopay(x, id, on, str(f, 'method') === 'card' ? 'card' : 'bank');
@@ -359,6 +377,8 @@ const withMsg = (to: string, key: 'ok' | 'err', msg: string) => `${to}${to.inclu
 
 /** Handles a posted form: run the step, then send the browser back with a short message. */
 const RESIDENT_ACTIONS = new Set(['book_new', 'apply', 'sign', 'pay', 'autopay', 'book_tour', 'item', 'message']);
+/** Repair steps a signed-in resident can take on their own requests. The repair code checks the request is theirs. */
+const RESIDENT_WORK = new Set(['wo_report', 'wo_confirm', 'wo_reopen', 'wo_note', 'wo_cancel']);
 
 export function post(c: WebContext, rawUrl: string, body: string): Out {
   const m = new URL(rawUrl, 'http://local').pathname.match(/^\/do\/([a-z_]+)$/);
@@ -393,13 +413,6 @@ export function post(c: WebContext, rawUrl: string, body: string): Out {
   }
 }
 
-/** Who is viewing, from the "View as" cookie. In the real app this comes from sign-in. */
-function withUser(ctx: WebContext, req: IncomingMessage): WebContext {
-  const id = (req.headers.cookie ?? '').split(/;\s*/).find((p) => p.startsWith(USER_COOKIE + '='))?.slice(USER_COOKIE.length + 1);
-  const u = findUser(id);
-  return u ? { ...ctx, user: u } : ctx;
-}
-
 /**
  * The password gate for a copy that is online. When DEMO_PASSWORD is set, every page asks for it
  * (any user name works). Comparing hashes keeps the check constant-time whatever the guess's length.
@@ -421,29 +434,157 @@ function send(res: ServerResponse, out: Out): void {
   res.end(out.body);
 }
 
-export function startWeb(ctx: WebContext, port = 3000, host = '127.0.0.1', password?: string): Promise<{ server: Server; url: string }> {
+// ---------------------------------------------------------------- Sign-in and the gate in front of every page
+
+export interface Req { method: string; url: string; headers: Record<string, string | string[] | undefined>; body?: string; ip?: string }
+export interface Gate {
+  auth: Auth;
+  /** Sample-data conveniences: one-click sample sign-ins, "View as" for the owner, staff previews of the renter app. */
+  demo: boolean;
+  /** The password shown on the sign-in page for sample accounts (demo only). */
+  demoPassword?: string;
+  /** Mark cookies Secure. Also turned on per request when a proxy says the visit came over https. */
+  secure?: boolean;
+}
+
+/** Sets up sign-in for a context: makes the tables and, for the sample data, one account per person. */
+export function makeGate(ctx: WebContext, o: { demo: boolean; accountPassword: string }): Gate {
+  const auth = new Auth(ctx.store.db);
+  seedDemoAccounts(auth, ctx.x.ops.all(), o.accountPassword);
+  return { auth, demo: o.demo, demoPassword: o.demo ? o.accountPassword : undefined };
+}
+
+const DEMO_RESIDENT_STAGES = ['resident', 'moving_in', 'lease_sent', 'approved', 'applied'];
+function demoAccounts(ctx: WebContext): DemoAccount[] {
+  const staff = USERS.map((u) => ({ email: demoStaffEmail(u), name: u.name, group: role(u.role).portal === 'maintenance' ? 'Maintenance' : 'Company', note: role(u.role).label }));
+  const seen = new Set<string>();
+  const res = ctx.x.ops.all().filter((h) => h.email && DEMO_RESIDENT_STAGES.includes(h.stage))
+    .sort((a, b) => DEMO_RESIDENT_STAGES.indexOf(a.stage) - DEMO_RESIDENT_STAGES.indexOf(b.stage))
+    .filter((h) => (seen.has(h.stage) && h.stage !== 'resident' ? false : (seen.add(h.stage), true))).slice(0, 6)
+    .map((h) => ({ email: h.email!, name: h.name, group: 'Residents and applicants', note: STAGE_NOTE[h.stage] ?? '' }));
+  return [...staff, ...res];
+}
+const STAGE_NOTE: Record<string, string> = { resident: 'Lives here', moving_in: 'Moving in', lease_sent: 'Lease to sign', approved: 'Approved', applied: 'Applied' };
+
+/** Where someone lands after signing in. */
+const homeOf = (s: Session) => s.kind === 'resident' ? `/renter/${s.subject}` : role(sessionUser(s)?.role ?? 'owner').home;
+
+/** Only send people back to a page inside the app. */
+const safeNext = (v: string | null | undefined) => v && /^\/[\w/.?=&%-]*$/.test(v) && !v.startsWith('//') && !v.startsWith('/signin') ? v : undefined;
+
+const forbidden = (msg: string, home: string): Out => html(`<!doctype html><meta charset="utf-8"><title>Not part of your account</title><p style="font:15px system-ui;margin:40px">${esc(msg)} <a href="${esc(home)}">Go to your start page</a>.</p>`, 403);
+
+/**
+ * Every request goes through here: sign-in, then who may see what, then the page itself.
+ * A resident session reaches only its own household's pages. A staff session gets exactly its own role;
+ * only the owner, and only in the demo, can "View as" someone else.
+ */
+export function serve(ctx: WebContext, g: Gate, req: Req): Out {
+  const url = new URL(req.url, 'http://local');
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const hdr = (n: string) => { const v = req.headers[n]; return Array.isArray(v) ? v[0] : v; };
+  const token = cookie(hdr('cookie'), SESSION_COOKIE);
+  const session = g.auth.session(token);
+  const secure = g.secure || hdr('x-forwarded-proto') === 'https';
+  const sessionCookie = (v: string, maxAge: number) => `${SESSION_COOKIE}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+  const clearAs = `${USER_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+  const post_ = req.method === 'POST';
+
+  if (path.startsWith('/fonts/') && !post_) return render(ctx, req.url);
+
+  // A form posted from another site is refused, so no other page can act as a signed-in person.
+  if (post_) {
+    const origin = hdr('origin');
+    const host = hdr('host');
+    if (origin && host) {
+      let same = false;
+      try { same = new URL(origin).host === host; } catch { same = false; }
+      if (!same) return { status: 403, type: 'text/plain', body: 'This form came from another site, so it was refused.' };
+    }
+  }
+
+  if (path === '/signin') {
+    if (!post_) {
+      if (session) return redirect(homeOf(session));
+      return html(signinPage({ next: safeNext(url.searchParams.get('next')), demo: g.demo ? demoAccounts(ctx) : undefined, demoPassword: g.demoPassword }));
+    }
+    const f = new URLSearchParams(req.body ?? '');
+    const email = (f.get('email') ?? '').slice(0, 200);
+    const r = g.auth.signIn(email, (f.get('password') ?? '').slice(0, 200), req.ip ?? '');
+    const next = safeNext(f.get('next'));
+    if ('error' in r) {
+      const error = r.error === 'locked' ? 'Too many wrong tries. Wait 15 minutes, then try again.' : "That email and password don't match an account.";
+      return html(signinPage({ error, email, next, demo: g.demo ? demoAccounts(ctx) : undefined, demoPassword: g.demoPassword }), r.error === 'locked' ? 429 : 401);
+    }
+    const to = next && (r.session.kind === 'staff' || next.startsWith(homeOf(r.session))) ? next : homeOf(r.session);
+    return { status: 303, type: 'text/plain', body: '', headers: { Location: to, 'Set-Cookie': [sessionCookie(r.token, SESSION_HOURS * 3600), clearAs] } };
+  }
+  if (path === '/signout') {
+    if (!post_) return redirect(session ? homeOf(session) : '/signin');
+    g.auth.signOut(token);
+    return { status: 303, type: 'text/plain', body: '', headers: { Location: '/signin', 'Set-Cookie': [sessionCookie('', 0), clearAs] } };
+  }
+
+  if (!session) return redirect(post_ ? '/signin' : `/signin${path === '/' ? '' : `?next=${encodeURIComponent(path + url.search)}`}`);
+
+  if (session.kind === 'resident') {
+    const own = `/renter/${session.subject}`;
+    const mine = (p: string) => p === own || p.startsWith(own + '/');
+    const c: WebContext = { ...ctx, user: undefined, session, demo: g.demo };
+    if (!post_) {
+      if (path === '/' || path === '/renter') return redirect(own);
+      return mine(path) ? render(c, req.url) : forbidden("This page isn't part of your account.", own);
+    }
+    const m = path.match(/^\/do\/([a-z_]+)$/);
+    const f = new URLSearchParams(req.body ?? '');
+    const back = f.get('back') ?? '';
+    const action = m?.[1] ?? '';
+    const allowed = m && mine(back.split('?')[0]) && (action.startsWith('wo_') ? RESIDENT_WORK.has(action) : RESIDENT_ACTIONS.has(action) && action !== 'book_new' && f.get('id') === session.subject);
+    return allowed ? post(c, req.url, req.body ?? '') : forbidden("That isn't something your account can do.", own);
+  }
+
+  const real = sessionUser(session);
+  if (!real) { g.auth.signOut(token); return redirect('/signin'); }
+  const base: WebContext = { ...ctx, user: real, session, demo: g.demo };
+  // The owner can look through anyone's eyes in the demo. Everyone else is always themselves.
+  const as = viewAsAllowed(base) ? findUser(cookie(hdr('cookie'), USER_COOKIE)) : undefined;
+  const c: WebContext = as ? { ...base, user: as } : base;
+  const renterSide = path === '/renter' || path.startsWith('/renter/');
+  if (!post_) {
+    // Staff can preview the renter app with sample data; with real residents that's their private space.
+    if (renterSide && !g.demo) return redirect(role(real.role).home);
+    return render(c, req.url);
+  }
+  const back = new URLSearchParams(req.body ?? '').get('back') ?? '';
+  if (back.startsWith('/renter') && !g.demo) return forbidden('Staff act from the company side, not as a resident.', role(real.role).home);
+  return post(c, req.url, req.body ?? '');
+}
+
+export function startWeb(ctx: WebContext, port = 3000, host = '127.0.0.1', password?: string, gate?: Gate): Promise<{ server: Server; url: string; gate: Gate }> {
+  const g = gate ?? makeGate(ctx, { demo: true, accountPassword: 'demo' });
   const fail = (res: ServerResponse, e: unknown) => { console.error(e); send(res, { status: 500, type: 'text/plain', body: 'Something broke on our side. The details are in the server log.' }); };
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     if (req.url === '/healthz') return send(res, { status: 200, type: 'text/plain', body: 'ok' });
     if (!gateOk(req.headers.authorization, password)) {
       return send(res, { status: 401, type: 'text/plain; charset=utf-8', body: 'This demo needs the password.', headers: { 'WWW-Authenticate': 'Basic realm="HaiRent demo", charset="UTF-8"' } });
     }
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'POST') return send(res, { status: 405, type: 'text/plain', body: 'Method not allowed' });
+    const r: Req = { method: req.method, url: req.url ?? '/', headers: req.headers, ip: req.socket.remoteAddress ?? '' };
     if (req.method === 'POST') {
       let body = '';
       req.setEncoding('utf8');
       req.on('data', (chunk: string) => { body += chunk; if (body.length > 100_000) req.destroy(); });
-      req.on('end', () => { try { send(res, post(withUser(ctx, req), req.url ?? '/', body)); } catch (e) { fail(res, e); } });
+      req.on('end', () => { try { send(res, serve(ctx, g, { ...r, body })); } catch (e) { fail(res, e); } });
       return;
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, { status: 405, type: 'text/plain', body: 'Method not allowed' });
-    try { send(res, render(withUser(ctx, req), req.url ?? '/')); } catch (e) { fail(res, e); }
+    try { send(res, serve(ctx, g, r)); } catch (e) { fail(res, e); }
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {
       const addr = server.address();
       const p = typeof addr === 'object' && addr ? addr.port : port;
-      resolve({ server, url: `http://${host === '127.0.0.1' ? 'localhost' : host}:${p}` });
+      resolve({ server, url: `http://${host === '127.0.0.1' ? 'localhost' : host}:${p}`, gate: g });
     });
   });
 }
@@ -455,6 +596,7 @@ export async function loadWebDemo(): Promise<WebContext & { close: () => void }>
   seedWorkflows(x);
   seedWork(x);
   seedMessages(x);
+  seedOwners(x);
   return { store: demo.store, today: demo.today, connections: demo.connections, x, close: demo.close };
 }
 
@@ -465,20 +607,21 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const host = process.env.HOST || '127.0.0.1';
   const password = process.env.DEMO_PASSWORD || undefined;
   const local = host === '127.0.0.1' || host === 'localhost';
-  // Never put an open copy on the internet by accident: anyone could switch to any role.
-  if (!local && !password && process.env.ALLOW_OPEN !== '1') {
-    console.error('Refusing to start on a public address without DEMO_PASSWORD. Set DEMO_PASSWORD (or ALLOW_OPEN=1 if you really mean it).');
-    ctx.close();
-    process.exit(1);
-  }
+  const demo = process.env.HAIRENT_DEMO !== 'off';
+  const stop = (msg: string) => { console.error(msg); ctx.close(); process.exit(1); };
+  // Never put an open copy on the internet by accident: the sample sign-ins are listed on the sign-in page.
+  if (!local && demo && !password && process.env.ALLOW_OPEN !== '1') stop('Refusing to start on a public address in demo mode without DEMO_PASSWORD. Set DEMO_PASSWORD (or ALLOW_OPEN=1 if you really mean it).');
+  // Outside the demo, the sample accounts need a real password instead of "demo".
+  const accountPassword = demo ? 'demo' : process.env.ACCOUNT_PASSWORD ?? '';
+  if (!demo && accountPassword.length < 12) stop('With HAIRENT_DEMO=off, set ACCOUNT_PASSWORD (12 characters or more) for the accounts.');
   try {
-    const { url } = await startWeb(ctx, port, host, password);
+    const gate = makeGate(ctx, { demo, accountPassword });
+    gate.secure = process.env.COOKIE_SECURE === '1';
+    const { url } = await startWeb(ctx, port, host, password, gate);
     if (password) console.log('Password gate is on (DEMO_PASSWORD).');
-    console.log(`\nThe app is running. Open this in your browser:\n\n    ${url}          (leasing office)\n    ${url}/renter   (renter app)\n\nPress Ctrl+C to stop.`);
+    console.log(`\nThe app is running. Open this in your browser:\n\n    ${url}\n\n${demo ? 'Pick a sample account on the sign-in page (every sample password is "demo").' : 'Demo conveniences are off (HAIRENT_DEMO=off).'}\nPress Ctrl+C to stop.`);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') console.error(`Port ${port} is busy. Try: PORT=3001 npm run web`);
-    else console.error((e as Error).message);
-    ctx.close();
-    process.exit(1);
+    if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') stop(`Port ${port} is busy. Try: PORT=3001 npm run web`);
+    else stop((e as Error).message);
   }
 }

@@ -33,9 +33,13 @@ test('maps renamed columns and value labels', async () => {
   assert.equal(leases.find((x) => x.source.externalId === 'L-5004')!.status, 'current', 'Notice maps to current');
   assert.equal(leases.find((x) => x.source.externalId === 'L-5004')!.balanceCents, -5000);
 
-  const charges = await collect<LedgerEntry>(conn().read('ledger_entry'));
+  const ledger = await collect<LedgerEntry>(conn().read('ledger_entry'));
+  const charges = ledger.filter((e) => e.kind === 'charge');
   assert.equal(charges[0].leaseId, 'x/lease/L-5002');
   assert.equal(charges[0].date, '2026-11-01');
+  const paid = ledger.filter((e) => e.kind === 'payment');
+  assert.equal(paid.length, 8, 'the receipts report comes in as payments');
+  assert.deepEqual([paid[0].leaseId, paid[0].date, paid[0].amountCents, paid[0].description], ['x/lease/L-5001', '2026-11-01', 142500, 'ACH']);
 });
 
 test('check fails clearly on a missing folder', async () => {
