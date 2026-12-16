@@ -1,0 +1,4 @@
+Trans No,Lease Code,Date,Amount,Paid,Charge Code,Notes
+t9001,L-5002,11/01/2026,"1,800.00",0.00,Rent,November rent
+t9002,L-5002,11/06/2026,75.00,0.00,Late fee,
+t9003,L-5003,12/10/2026,75.00,0.00,Pet fee,

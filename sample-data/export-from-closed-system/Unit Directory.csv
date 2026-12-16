@@ -1,0 +1,8 @@
+Unit Code,Property Code,Unit,Bedrooms,Baths,Sq Ft,Market Rent,Unit Status
+oak1-101,oak1,101,1,1,720,"$1,450.00",Occupied
+oak1-102,oak1,102,2,2,1010,"$1,825.00",Occupied
+oak1-103,oak1,103,2,2,1010,"$1,825.00",Vacant Ready
+oak1-201,oak1,201,1,1,720,"$1,475.00",Vacant Ready
+oak1-202,oak1,202,3,2,1280,"$2,150.00",Occupied
+oak1-203,oak1,203,2,2,1010,"$1,850.00",Notice
+Total,,,,,,,

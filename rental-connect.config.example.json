@@ -1,0 +1,8 @@
+{
+  "database": "rental-connect.db",
+  "connectors": [
+    { "id": "oakridge-export", "type": "csv", "system": "yardi", "path": "sample-data/export-from-closed-system" },
+    { "id": "customer-rentvine", "type": "rentvine", "account": "YOUR-RENTVINE-SUBDOMAIN", "keyEnv": "RENTVINE_ACCESS_KEY", "secretEnv": "RENTVINE_SECRET" },
+    { "id": "customer-realpage", "type": "realpage" }
+  ]
+}

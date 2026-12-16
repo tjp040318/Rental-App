@@ -1,0 +1,22 @@
+{
+  "_note": "Example of mapping a report export whose column names differ from ours. These headers are made up for the demo; real Yardi or RealPage report columns get mapped the same way once we see a customer's export.",
+  "files": {
+    "property": "Property List.csv",
+    "unit": "Unit Directory.csv",
+    "resident": "Resident Directory.csv",
+    "lease": "Rent Roll.csv",
+    "ledger_entry": "Open Charges.csv"
+  },
+  "columns": {
+    "property": { "external_id": "Property Code", "name": "Property Name", "address_line1": "Address", "city": "City", "state": "State", "postal_code": "Zip" },
+    "unit": { "external_id": "Unit Code", "property_id": "Property Code", "name": "Unit", "beds": "Bedrooms", "baths": "Baths", "sqft": "Sq Ft", "market_rent": "Market Rent", "status": "Unit Status" },
+    "resident": { "external_id": "Resident Code", "full_name": "Name", "email": "Email", "phone": "Phone" },
+    "lease": { "external_id": "Lease Code", "property_id": "Property Code", "unit_id": "Unit Code", "resident_ids": "Resident Codes", "status": "Lease Status", "start_date": "Lease From", "end_date": "Lease To", "rent": "Lease Rent", "balance": "Balance", "past_due": "Past Due" },
+    "ledger_entry": { "external_id": "Trans No", "lease_id": "Lease Code", "date": "Date", "amount": "Amount", "paid": "Paid", "category": "Charge Code", "description": "Notes" }
+  },
+  "values": {
+    "lease.status": { "Current": "current", "Notice": "current", "Future": "future", "Applicant": "future", "Former": "past" },
+    "unit.status": { "Occupied": "occupied", "Vacant Ready": "vacant", "Vacant Not Ready": "vacant", "Notice": "occupied" }
+  },
+  "listSeparator": "|"
+}
