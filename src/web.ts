@@ -38,6 +38,8 @@ import type { ApplicationInput } from './ops/leasing.ts';
 import { seedWorkflows } from './ops/seed.ts';
 import { seedWork } from './ops/maintenance.ts';
 import { toCents } from './model.ts';
+import { aiFromEnv, noAi } from './ai/provider.ts';
+import type { AiProvider } from './ai/provider.ts';
 import { root, loadDemo } from './demo-data.ts';
 
 export type { WebContext } from './web/context.ts';
@@ -590,19 +592,21 @@ export function startWeb(ctx: WebContext, port = 3000, host = '127.0.0.1', passw
 }
 
 /** The sample data plus the made-up renters, ready for the web app. */
-export async function loadWebDemo(): Promise<WebContext & { close: () => void }> {
+export async function loadWebDemo(opts: { ai?: AiProvider } = {}): Promise<WebContext & { close: () => void }> {
   const demo = await loadDemo();
   const x = makeOps(demo.store, demo.today);
   seedWorkflows(x);
   seedWork(x);
   seedMessages(x);
   seedOwners(x);
+  // Set after seeding, so the sample requests never call (or bill) the AI service.
+  x.ai = opts.ai ?? noAi();
   return { store: demo.store, today: demo.today, connections: demo.connections, x, close: demo.close };
 }
 
 // Run directly: load the sample data and serve it.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const ctx = await loadWebDemo();
+  const ctx = await loadWebDemo({ ai: aiFromEnv() });
   const port = Number(process.env.PORT ?? 3000);
   const host = process.env.HOST || '127.0.0.1';
   const password = process.env.DEMO_PASSWORD || undefined;
@@ -619,6 +623,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     gate.secure = process.env.COOKIE_SECURE === '1';
     const { url } = await startWeb(ctx, port, host, password, gate);
     if (password) console.log('Password gate is on (DEMO_PASSWORD).');
+    console.log(ctx.x.ai?.available ? `AI help is on (${ctx.x.ai.name}).` : `AI help is off. ${ctx.x.ai?.why ?? ''}`);
     console.log(`\nThe app is running. Open this in your browser:\n\n    ${url}\n\n${demo ? 'Pick a sample account on the sign-in page (every sample password is "demo").' : 'Demo conveniences are off (HAIRENT_DEMO=off).'}\nPress Ctrl+C to stop.`);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') stop(`Port ${port} is busy. Try: PORT=3001 npm run web`);

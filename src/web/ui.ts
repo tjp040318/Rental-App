@@ -435,6 +435,11 @@ tbody tr{transition:background 120ms}
 .spark{color:var(--ai);font-size:15px}.bnote{margin-left:auto;font-size:11.5px;color:var(--ai);opacity:.8}
 .brief p{margin:0;font-family:var(--serif);font-size:21px;line-height:1.35;color:#3D3218;max-width:68ch}
 .bstart{display:inline-flex;align-items:center;gap:6px;margin-top:12px;font-weight:600;color:var(--ai);text-decoration:none;padding:6px 12px;border-radius:99px;background:rgba(129,101,32,.1);transition:background 140ms}.bstart:hover{background:rgba(129,101,32,.18)}
+/* Repair estimate: automated, so it carries the same gold */
+.est{background:linear-gradient(135deg,#FBF4E2,#FFFDF7 60%);border:1px solid rgba(129,101,32,.18);border-radius:16px;padding:16px 20px;margin-bottom:14px;box-shadow:var(--lift)}
+.est .bhead{margin-bottom:2px}.est .big{font-family:var(--serif);font-size:30px;line-height:1.15;color:#3D3218}.est .rng{color:#6B5A2E;font-size:13px;margin:2px 0 10px}
+.est dl.kv{margin:0}.est dt{color:#7A6838}.est .src{margin:10px 0 0;font-size:12px;color:var(--ai)}
+.aichip{display:inline-flex;align-items:center;gap:3px;padding:.1em .55em;border-radius:99px;font-size:11px;font-weight:600;background:rgba(129,101,32,.12);color:var(--ai);white-space:nowrap}
 /* History */
 .hfilter{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
 .hchip{padding:5px 11px;border-radius:99px;font-size:12.5px;font-weight:550;color:var(--ink-2);background:var(--sunk);text-decoration:none;transition:background 140ms,color 140ms}.hchip:hover{color:var(--ink)}.hchip.on{background:var(--ink);color:#fff}

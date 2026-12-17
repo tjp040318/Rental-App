@@ -120,7 +120,7 @@ come later.
 |---|--------|------------|-------------|--------|
 | 1 | **Leasing to rent** | Today list, pipeline board, household file, screening decision, lease sending and countersigning, move-in checklist, rent and late-fee checks | Find a home with the full monthly price, book a tour, apply, see the decision, sign, move-in steps, pay, autopay | **Built (round 4)** |
 | 2 | **Maintenance and work orders** | Work order board, assign to staff or a vendor, schedule, parts and cost, emergency path, make-ready between residents | Report a problem, permission to enter, track it, confirm it's fixed and rate it | **Built (round 5)** |
-| 3 | **Renewals** | Leases ending list, renewal offers with the new rent, follow-ups, notice to vacate | See the offer, compare terms, sign, or give notice | Planned |
+| 3 | **Renewals** | Leases ending list, renewal offers with the new rent, follow-ups, notice to vacate | See the offer, compare terms, sign, or give notice | **Built (round 9)** |
 | 4 | **Move-out and deposits** | Move-out inspection against the move-in report, itemized deductions, deposit return within NC's 30 days | Give notice, book the walk-through, see deductions, get the refund | Planned |
 | 5 | **Messages** | One inbox per household (text, email, portal), templates, bulk notices | Message the office, get notices in one place | **Built (round 7)**, sending simulated |
 | 6 | **Accounting basics** | Ledger per household, deposit trust account, bank deposits, owner statements, payables for vendors | Statement and payment history | Partly built: ledgers, checks and money orders, charges and credits, owner statements (round 7). Bank and payables later |
@@ -133,6 +133,42 @@ first. Maintenance is what residents use most once they live there, and it's the
 most common complaint about the big systems. Renewals and move-outs finish the
 lifecycle. Messages and accounting run underneath all of it, so they get built out
 once the steps they serve exist. Reports grow with each module.
+
+## AI layer (runs through every module)
+
+AI is a helper behind the screens, not a separate module. Every feature that uses it
+asks one small interface (`src/ai/provider.ts`) for a JSON answer, so the AI company
+can be swapped without touching the features. Three rules hold everywhere:
+
+1. **It works with AI off.** Every AI feature has a rules-and-history version that runs
+   with no key and no outside service. AI makes it sharper; it is never required.
+2. **It learns from what really happens.** Each estimate or prediction is saved next to
+   the real outcome (how long the job took, whether the rent came in), and the next one
+   moves toward the truth. The AI's own misses are measured and corrected the same way.
+3. **People decide.** AI drafts, sorts, estimates and flags. It never sends, charges,
+   approves or denies on its own. Anything automated shows in gold so it's never
+   mistaken for a person's work.
+
+| Module | Where AI helps | Without a key | Status |
+|--------|----------------|---------------|--------|
+| Maintenance | Reads the request and photos: time on site, tech or vendor, likely parts, a one-line note for the supervisor. Learns from the real time on every finished job | Rules by kind of job, pulled toward your own job times | **Built (round 9)**. Photos need real uploads first |
+| Maintenance | Triage: spots emergencies and safety risks in the wording, picks the kind of job, merges duplicates in the same building | Keyword emergency check (built round 5) | Planned |
+| Maintenance | Vendor invoice check: flags a bill far above what that job usually costs | Over-the-limit approval (built round 5) | Planned |
+| Leasing | Answers inquiries and books tours after hours, drafts follow-ups for leads that went quiet | Message templates | Planned |
+| Screening | Summarizes an application for the manager (income, history, what's missing). It never decides, and never sees or infers anything the fair housing rules protect | Rule checks (built round 4) | Planned, needs a fair housing review first |
+| Rent | Delinquency risk: who is likely to pay late this month, so the office reaches out early and kindly | Aging buckets and late-fee rules | Planned |
+| Renewals | Suggests the renewal rent from market, the home's history and the chance this household leaves | A capped step toward market rent (round 9) | Planned |
+| Messages | Drafts replies in the office's voice, sorts the inbox by urgency, translates | Templates (built round 7) | Planned |
+| Accounting | Flags odd entries: a payment on the wrong ledger, a charge twice, a vendor bill that doesn't match the work order | Data checks (built rounds 1 to 3) | Planned |
+| Owner reports | Writes the month's story for each owner from the numbers | Owner statement (built round 7) | Planned |
+| Morning brief | Writes the brief from the day's facts | Written by rules (round 8) | Ready to switch on with a key |
+
+**What it costs to switch on.** Reading text and photos in a live product needs a
+pay-per-use API key from an AI company, billed per request to whoever runs the app. A
+personal Claude plan (Pro or Max) can't power a product other people use. Set
+`ANTHROPIC_API_KEY` and `AI_MODEL` and the features above turn on; leave them out and
+the app runs on rules and history. A repair estimate is one short request: roughly a cent
+on a mid-priced model, a few cents with several photos (depends on the model chosen).
 
 ## What round 4 built (leasing to rent)
 

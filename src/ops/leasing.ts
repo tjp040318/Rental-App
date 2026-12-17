@@ -11,7 +11,9 @@ import {
   proratedRentCents, addMonths, addDays, leasePacket, cardFeeCents, fullMonthlyCents,
 } from './rules.ts';
 
-export interface Ops { store: Store; ops: OpsStore; today: string; now: () => string }
+export interface Ops { store: Store; ops: OpsStore; today: string; now: () => string; /** AI helper; absent or unavailable means rules and history only. */ ai?: AiProvider }
+
+import type { AiProvider } from '../ai/provider.ts';
 
 export function makeOps(store: Store, today: string): Ops {
   return {

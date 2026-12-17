@@ -9,6 +9,9 @@ import { addDays } from './rules.ts';
 import type { WorkOrderStatus } from '../model.ts';
 import { USERS, findUser } from '../auth/roles.ts';
 import type { User } from '../auth/roles.ts';
+import { estimate, withAi, parseAi, jobTimes, minutesBetween, seedJobHistory, fmtMinutes, AI_SCHEMA } from './estimates.ts';
+import type { Estimate } from './estimates.ts';
+import type { AiImage } from '../ai/provider.ts';
 
 export type WoStatus = 'new' | 'assigned' | 'scheduled' | 'in_progress' | 'waiting_parts' | 'done' | 'closed' | 'canceled';
 export type WoPriority = 'emergency' | 'urgent' | 'normal';
@@ -48,6 +51,12 @@ export interface WorkOrder {
   cancelReason?: string;
   writeBackId?: number;
   lastSentStatus?: WorkOrderStatus;
+  /** How long it should take. Set when the request comes in, refined by AI when a key is set. */
+  estimate?: Estimate;
+  /** Time on the job: running since `since`, plus minutes already banked (paused while waiting on parts). */
+  clock?: { since?: string; minutes: number };
+  /** Minutes the job really took, recorded when it's marked fixed. Feeds the next estimate. */
+  actualMinutes?: number;
 }
 export interface WoEvent { id: number; woId: string; at: string; kind: Actor['kind']; by: string; text: string; audience: Audience }
 
@@ -201,6 +210,7 @@ export function createRequest(x: Ops, r: NewRequest, by: Actor): WorkOrder {
     fixBy: addDaysAt(now, FIX_TARGET_DAYS[priority]), enterOk: r.enterOk, pets: r.pets?.trim() || undefined, preferredTimes: r.preferredTimes?.trim() || undefined,
     photos: r.photos ?? [],
   };
+  w.estimate = estimate(x.store.db, w.category, `${w.title} ${description}`, now);
   put(x, w, by, by.kind === 'resident' ? `Reported: ${w.title}${w.enterOk ? '. OK to enter if nobody is home' : '. Wants to be home for the visit'}`
     : `Logged ${h ? `for ${h.name}` : `for ${info.label}`}: ${w.title}`);
   if (h) x.ops.log(h.id, now, by.kind === 'resident' ? 'renter' : 'staff', `Repair request ${w.id}: ${w.title}`);
@@ -212,6 +222,54 @@ export function createRequest(x: Ops, r: NewRequest, by: Actor): WorkOrder {
       put(x, w, { kind: 'system', name: 'System' }, `Emergency: paged ${tech.name}, on call tonight (simulated text and call)`);
     }
   }
+  if (x.ai?.available) void refineWithAi(x, w.id).catch(() => undefined);
+  return w;
+}
+
+/** Banks the running time on the clock. */
+function stopClock(x: Ops, w: WorkOrder): void {
+  if (w.clock?.since) { w.clock.minutes += minutesBetween(w.clock.since, x.now()); w.clock.since = undefined; }
+}
+/** Minutes on the job so far, counting a clock that's still running. */
+export function minutesOnJob(x: Ops, w: WorkOrder): number {
+  return (w.clock?.minutes ?? 0) + (w.clock?.since ? minutesBetween(w.clock.since, x.now()) : 0);
+}
+
+const AI_SYSTEM = `You estimate apartment maintenance jobs for a property management company's maintenance supervisor.
+Given a resident's repair request (and photos when attached), estimate the hands-on minutes for one visit by a typical in-house maintenance technician, a realistic low and high, whether it needs a licensed outside vendor instead, and the parts likely needed.
+Base it on what the text and photos actually show. If they are vague, widen the range rather than guess narrowly. The note is one plain sentence on what you noticed that matters for scheduling.`;
+
+/**
+ * Ask the AI to read the request (and photos, when they're stored as files) and fold
+ * its answer into the estimate. Never blocks the request: it runs after the work order
+ * is saved, and any failure leaves the rules-and-history estimate in place.
+ */
+export async function refineWithAi(x: Ops, id: string, photos: AiImage[] = []): Promise<WorkOrder | undefined> {
+  const ai = x.ai;
+  const w0 = work(x).get(id);
+  if (!w0?.estimate) return w0;
+  if (!ai?.available) return w0;
+  const base = w0.estimate;
+  const history = base.basedOn ? `This company has ${base.basedOn} finished jobs of this kind on record; they took about ${fmtMinutes(base.minutes)} on average after weighting.` : 'This company has no finished jobs of this kind on record yet.';
+  const text = [
+    `Kind of problem (picked by the resident or office): ${CATEGORY_LABEL[w0.category]}`,
+    `Title: ${w0.title}`,
+    `Description: ${w0.description}`,
+    history,
+    w0.photos.length && !photos.length ? `The resident attached ${w0.photos.length} photo(s), but they are not available to you here.` : '',
+  ].filter(Boolean).join('\n');
+  const r = await ai.json({ system: AI_SYSTEM, text, images: photos, schema: AI_SCHEMA as unknown as Record<string, unknown>, maxTokens: 1024 });
+  const w = work(x).get(id);
+  if (!w?.estimate) return w;
+  const reading = r.ok ? parseAi(r.json) : undefined;
+  if (!reading) {
+    w.estimate = { ...w.estimate, aiSkipped: r.ok ? 'The AI answer didn\'t make sense, so it was ignored.' : r.reason };
+    work(x).save(w);
+    return w;
+  }
+  w.estimate = withAi(x.store.db, w.estimate, reading, x.now());
+  work(x).save(w);
+  work(x).log(w.id, x.now(), { kind: 'system', name: 'Estimate' }, `AI read the request${photos.length ? ' and photos' : ''}: about ${fmtMinutes(w.estimate.minutes)}${reading.note ? `. ${reading.note}` : ''}`, 'team');
   return w;
 }
 
@@ -271,6 +329,7 @@ export function start(x: Ops, id: string, by: Actor): WorkOrder {
   if (w.assignee?.kind === 'vendor' && !w.accepted) fail('Accept the job first.');
   const resumed = w.status === 'waiting_parts';
   w.status = 'in_progress';
+  w.clock = { minutes: w.clock?.minutes ?? 0, since: x.now() };
   return put(x, w, by, resumed ? 'Parts are in. Back on it' : 'On site and working on it');
 }
 
@@ -278,13 +337,14 @@ export function waitForParts(x: Ops, id: string, note: string, by: Actor): WorkO
   const w = load(x, id);
   need(w, ['in_progress', 'scheduled', 'assigned'], 'Only a job in progress can wait on parts.');
   if (!note.trim()) fail('Say what part, and when it should arrive.');
+  stopClock(x, w);
   w.status = 'waiting_parts';
   w.partsNote = note.trim();
   return put(x, w, by, `Waiting on a part: ${w.partsNote}`);
 }
 
 /** Finished. A vendor adds the invoice; over the agreed limit, a manager has to OK it. */
-export function finish(x: Ops, id: string, resolution: string, by: Actor, invoiceCents?: number): WorkOrder {
+export function finish(x: Ops, id: string, resolution: string, by: Actor, invoiceCents?: number, minutes?: number): WorkOrder {
   const w = load(x, id);
   need(w, ['in_progress', 'scheduled', 'assigned', 'waiting_parts'], 'This job isn\'t open.');
   if (!resolution.trim()) fail('Say what you did, so the resident and the office know.');
@@ -294,10 +354,18 @@ export function finish(x: Ops, id: string, resolution: string, by: Actor, invoic
     w.invoiceCents = invoiceCents;
     w.invoiceApproved = invoiceCents <= (w.limitCents ?? DEFAULT_LIMIT_CENTS);
   }
+  if (minutes !== undefined && (!Number.isFinite(minutes) || minutes < 1 || minutes > 24 * 60)) fail('Enter the time on the job in minutes, between 1 and 1440.');
+  stopClock(x, w);
   w.status = 'done';
   w.doneAt = x.now();
   w.resolution = resolution.trim();
+  const actual = minutes !== undefined ? Math.round(minutes) : w.clock?.minutes;
+  if (actual && actual > 0 && w.estimate) {
+    w.actualMinutes = actual;
+    jobTimes(x.store.db).record({ woId: w.id, category: w.category, key: w.estimate.key, ruleMin: w.estimate.ruleMinutes, aiMin: w.estimate.aiMinutes, estMin: w.estimate.minutes, actualMin: actual, at: x.now(), sample: false });
+  }
   put(x, w, by, `Fixed: ${w.resolution}`);
+  if (w.actualMinutes) work(x).log(w.id, x.now(), by, `Time on the job: ${fmtMinutes(w.actualMinutes)} (estimate was ${fmtMinutes(w.estimate!.minutes)})`, 'team');
   if (w.invoiceCents !== undefined) work(x).log(w.id, x.now(), by, `Invoice ${money(w.invoiceCents)}${w.invoiceApproved ? '' : `, over the ${money(w.limitCents ?? DEFAULT_LIMIT_CENTS)} limit: needs a manager's OK`}`, 'team');
   return w;
 }
@@ -396,6 +464,7 @@ export function alerts(x: Ops, list: WorkOrder[]): WorkAlert[] {
 
 /** A realistic week of requests across the three properties. Names and problems are made up. */
 export function seedWork(x: Ops): void {
+  seedJobHistory(x.store.db);
   if (work(x).all().length) return;
   const at = (t: string): Ops => ({ ...x, now: () => t });
   const byName = (n: string) => x.ops.all().find((h) => h.name === n)!;

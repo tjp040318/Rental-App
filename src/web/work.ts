@@ -11,8 +11,9 @@ import { role } from '../auth/roles.ts';
 import {
   work, BOARD, OPEN, STATUS_LABEL, CATEGORY_LABEL, PRIORITY_LABEL, FIX_TARGET_DAYS, DEFAULT_LIMIT_CENTS, alerts, isOverdue, fmtWindow,
   technicians, vendors, visibleTo, safetySteps, createRequest, assign, vendorAnswer, schedule, start, waitForParts, finish, approveInvoice,
-  residentConfirm, close, cancel, note, addDaysAt,
+  residentConfirm, close, cancel, note, addDaysAt, minutesOnJob,
 } from '../ops/maintenance.ts';
+import { fmtMinutes, shortMinutes, accuracy } from '../ops/estimates.ts';
 import type { WorkOrder, WoCategory, WoPriority, Actor, Audience } from '../ops/maintenance.ts';
 import { toCents } from '../model.ts';
 
@@ -53,6 +54,31 @@ function rowLink(c: WebContext, w: WorkOrder, extra = ''): string {
 const list = (c: WebContext, ws: WorkOrder[], empty: string, extra?: (w: WorkOrder) => string) =>
   ws.length ? `<div class="list">${ws.map((w) => rowLink(c, w, extra?.(w))).join('')}</div>` : `<p class="empty">${esc(empty)}</p>`;
 const byWindow = (a: WorkOrder, b: WorkOrder) => (a.window?.start ?? '9').localeCompare(b.window?.start ?? '9');
+const estChip = (w: WorkOrder) => w.estimate ? `<span class="aichip" title="Estimated time on the job">~${esc(shortMinutes(w.estimate.minutes))}</span>` : '';
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The gold estimate card: how long, who, what parts, and where the number came from. */
+function estimateCard(c: WebContext, w: WorkOrder, office: boolean): string {
+  const e = w.estimate;
+  if (!e) return '';
+  const ai = c.x.ai;
+  const learned = e.basedOn ? `Learned from ${plural(e.basedOn, 'finished job')} like this one here` : 'Built-in starting point. It learns from every finished job';
+  const aiLine = e.source === 'ai' ? `AI read the request${e.aiFactor ? `, then adjusted ×${e.aiFactor} for how it has done on your jobs` : ''}${e.aiNote ? `: ${e.aiNote}` : ''}`
+    : ai?.available ? (e.aiSkipped ? `AI didn't help on this one: ${e.aiSkipped}` : 'AI is reading the request. Refresh in a moment.')
+    : 'AI is off, so this uses built-in rules and your own job history.';
+  const done = w.actualMinutes ? `<dt>Took</dt><dd>${esc(fmtMinutes(w.actualMinutes))} ${chip(Math.abs(w.actualMinutes - e.minutes) <= e.minutes * 0.25 ? 'Close to the estimate' : w.actualMinutes > e.minutes ? 'Longer than estimated' : 'Quicker than estimated', Math.abs(w.actualMinutes - e.minutes) <= e.minutes * 0.25 ? 'good' : 'gray')}</dd>`
+    : w.clock?.since || w.clock?.minutes ? `<dt>On the job</dt><dd>${esc(fmtMinutes(minutesOnJob(c.x, w)))} so far${w.clock?.since ? '' : ' (paused)'}</dd>` : '';
+  return `<section class="est"><div class="bhead"><span class="spark">✦</span><strong>Estimate</strong><span class="bnote">${esc(e.confidence === 'high' ? 'High confidence' : e.confidence === 'medium' ? 'Medium confidence' : 'Rough until more jobs finish')}</span></div>
+    <div class="big">About ${esc(fmtMinutes(e.minutes))}</div><div class="rng">Usually ${esc(fmtMinutes(e.low))} to ${esc(fmtMinutes(e.high))} on site · ${esc(e.label)}</div>
+    <dl class="kv">${office ? `<dt>Best fit</dt><dd>${e.who === 'vendor' ? 'An outside vendor' : 'Your own technician'}</dd>` : ''}${e.parts.length ? `<dt>Likely parts</dt><dd>${esc(e.parts.join(', '))}</dd>` : ''}${done}</dl>
+    <p class="src">${esc(learned)}. ${esc(aiLine)}</p></section>`;
+}
+
+/** Smallest visit window that fits the estimate's high end. */
+const windowHours = (w: WorkOrder) => {
+  const need = Math.ceil((w.estimate?.high ?? 90) / 60);
+  return [1, 2, 3, 4, 8].find((h) => h >= need) ?? 8;
+};
 
 // ── /work: one page, shaped by role ────────────────────────────────────────
 
@@ -73,7 +99,7 @@ function officeBoard(c: WebContext): string {
     const items = all.filter((w) => w.status === status).sort((a, b) => ['emergency', 'urgent', 'normal'].indexOf(a.priority) - ['emergency', 'urgent', 'normal'].indexOf(b.priority));
     return `<div class="col"><div class="colhead"><span>${esc(label)}</span><span>${items.length}</span></div>${items.map((w) => `<a class="pcard${w.priority === 'emergency' || isOverdue(c.x, w) ? ' needs' : ''}" href="/work/${w.id}">
       <div class="n">${esc(w.title)}</div><div class="u">${esc(where(c, w))}</div>
-      <div class="s">${w.priority !== 'normal' ? `${priorityChip(w)} ` : ''}${isOverdue(c.x, w) ? `${chip('Late', 'bad')} ` : ''}${esc(w.assignee?.name ?? 'Nobody yet')}${w.window && status === 'scheduled' ? ` · ${esc(fmtWindow(w.window))}` : ''}</div></a>`).join('') || '<div class="dim small" style="padding:4px">None</div>'}</div>`;
+      <div class="s">${w.priority !== 'normal' ? `${priorityChip(w)} ` : ''}${isOverdue(c.x, w) ? `${chip('Late', 'bad')} ` : ''}${esc(w.assignee?.name ?? 'Nobody yet')}${w.window && status === 'scheduled' ? ` · ${esc(fmtWindow(w.window))}` : ''} ${estChip(w)}</div></a>`).join('') || '<div class="dim small" style="padding:4px">None</div>'}</div>`;
   }).join('');
   const people = [...technicians(), ...vendors()].filter((u) => u.role === 'vendor' || u.properties === 'all' || u.properties.some((p) => seesProp(c, p)));
   const load = table(['Who', 'Kind', 'Open jobs', 'Booked today'], people.map((u) => {
@@ -87,10 +113,20 @@ function officeBoard(c: WebContext): string {
     ${stat('Past fix-by time', String(open.filter((w) => isOverdue(c.x, w)).length), `targets: ${FIX_TARGET_DAYS.emergency} day emergency, ${FIX_TARGET_DAYS.urgent} urgent, ${FIX_TARGET_DAYS.normal} normal`)}
     ${stat('Resident rating', avg ? `${avg} of 5` : 'None yet', `${rated.length} rated`)}
   </div>
+  ${estimateStrip(c)}
   ${al.length ? `<h2>Needs you</h2><div class="list">${al.map((a) => `<a class="todo" href="/work/${a.woId}">${chip(a.tone === 'bad' ? 'Now' : 'Today', a.tone)}<div><div class="t">${esc(a.title)}</div><div class="d">${esc(a.detail)}</div></div><span class="go">Open →</span></a>`).join('')}</div>` : ''}
   ${newOrderForm(c, '/work')}
   <h2>Board</h2><div class="board">${cols}</div>
   <div class="grid2"><div><h2>Technicians and vendors</h2>${load}</div><div><h2>Recently closed</h2>${table(['Job', 'Home', 'Rating'], recent.slice(0, 6).map((w) => [`<a href="/work/${w.id}">${esc(w.title)}</a>`, esc(where(c, w)), w.rating ? stars(w.rating.stars) : w.status === 'canceled' ? chip('Canceled', 'gray') : '<span class="dim">Not rated</span>']), { empty: 'Nothing closed yet.' })}</div></div>`;
+}
+
+/** How the repair-time estimates are doing, for the maintenance supervisor. */
+function estimateStrip(c: WebContext): string {
+  const a = accuracy(c.x.store.db);
+  if (!a.jobs) return '';
+  const ai = c.x.ai;
+  return `<section class="est" style="padding:12px 18px"><div class="bhead"><span class="spark">✦</span><strong>Repair time estimates</strong><span class="bnote">${esc(ai?.available ? `AI on: ${ai.name}` : 'AI off: rules and your history')}</span></div>
+    <p style="margin:0;font-size:14px;color:#3D3218">Within 25% on <b>${a.within25} of the last ${a.jobs}</b> finished jobs, typically ${a.medianOffPct}% off. Every finished job sharpens the next estimate${a.real < a.jobs ? ` (${plural(a.jobs - a.real, 'job')} here ${a.jobs - a.real === 1 ? 'is' : 'are'} sample history)` : ''}.</p></section>`;
 }
 
 /** Log a request for a resident (a phone call, a walk-in) or for an empty home. */
@@ -156,6 +192,8 @@ export function workOrderPage(c: WebContext, w: WorkOrder): string {
     <dt>Entry</dt><dd>${w.enterOk ? 'OK to enter if nobody is home' : 'Resident wants to be home'}</dd>${w.pets ? `<dt>Pets</dt><dd>${esc(w.pets)}</dd>` : ''}${w.preferredTimes ? `<dt>Best times</dt><dd>${esc(w.preferredTimes)}</dd>` : ''}
     ${w.photos.length ? `<dt>Photos</dt><dd>${w.photos.map((p) => `<span class="chip gray">${esc(p)} (sample)</span>`).join(' ')}</dd>` : ''}</dl>`));
 
+  if (office || (mine && w.assignee?.kind === 'tech')) panels.push(estimateCard(c, w, office));
+
   // Where and who. Phone and email only for the office.
   const unit = unitInfo(c.x, w.unitId);
   const residentLine = !h ? 'Nobody lives here right now' : vendor ? `${h.name.split(' ')[0]} (contact through the office)` : h.name;
@@ -185,7 +223,7 @@ export function workOrderPage(c: WebContext, w: WorkOrder): string {
   if (doer) {
     const def = w.window?.start ?? `${addDaysAt(`${c.today}T09:00`, 1)}`;
     if (w.status !== 'in_progress') acts.push(`<h3>${w.window ? 'Move the visit' : 'Book the visit'}</h3>${form('wo_schedule', w.id, here, `<div class="fields">${field('Arrive between', input('start', { type: 'datetime-local', value: def, required: true }))}
-      ${field('Window', select('hours', [['1', '1 hour'], ['2', '2 hours'], ['3', '3 hours'], ['4', '4 hours'], ['8', 'All day']], w.window ? String(Math.round((Date.parse(`${w.window.end}:00Z`) - Date.parse(`${w.window.start}:00Z`)) / 3600000)) : '2'))}</div>
+      ${field('Window', select('hours', [['1', '1 hour'], ['2', '2 hours'], ['3', '3 hours'], ['4', '4 hours'], ['8', 'All day']], w.window ? String(Math.round((Date.parse(`${w.window.end}:00Z`) - Date.parse(`${w.window.start}:00Z`)) / 3600000)) : String(windowHours(w))))}</div>
       <p class="small muted" style="margin:0 0 8px">The resident sees the window in their app right away (text and email simulated).</p><div class="btnrow">${button(w.window ? 'Move it' : 'Book it', w.window ? 'secondary' : 'primary')}</div>`)}`);
     const btns = [
       w.status !== 'in_progress' ? form('wo_start', w.id, here, button(w.status === 'waiting_parts' ? 'Parts are in, back on it' : 'Start work')) : '',
@@ -194,6 +232,7 @@ export function workOrderPage(c: WebContext, w: WorkOrder): string {
       ${w.status !== 'waiting_parts' ? `<details style="margin-top:8px"><summary>Waiting on a part</summary>${form('wo_parts', w.id, here, `${field('What part, and when it arrives', input('note', { placeholder: 'e.g. Fan motor ordered, due Friday' }))}${button('Save', 'secondary')}`)}</details>` : ''}
       <details style="margin-top:8px"${w.status === 'in_progress' ? ' open' : ''}><summary>Finished</summary>${form('wo_finish', w.id, here, `${field('What you did', textarea('resolution', 'Shown to the resident and the office'))}
         ${w.assignee?.kind === 'vendor' ? field('Invoice amount', input('invoice', { placeholder: 'e.g. 185.00', required: true }), `Up to ${money(w.limitCents ?? DEFAULT_LIMIT_CENTS)} is approved automatically`) : ''}
+        ${field('Time on the job, in minutes', input('minutes', { type: 'number', value: minutesOnJob(c.x, w) ? String(minutesOnJob(c.x, w)) : '', placeholder: w.estimate ? `Estimate was ${w.estimate.minutes}` : '' }), 'Filled in from the clock when you pressed Start. Fix it if it\'s off. It teaches the next estimate.')}
         <p class="small muted" style="margin:0 0 8px">In the real app you add before and after photos here.</p>${button('Mark fixed')}`)}</details>`);
   }
   if (office && w.status === 'done') {
@@ -361,7 +400,8 @@ export function workAct(c: WebContext, action: string, f: URLSearchParams, resid
     case 'wo_finish': {
       officeOrMine();
       const inv = w.assignee?.kind === 'vendor' ? toCents(str(f, 'invoice').replace(/[$,]/g, '')) ?? deny('Enter the invoice as a dollar amount.') : undefined;
-      const r = finish(x, w.id, str(f, 'resolution'), me, inv);
+      const mins = str(f, 'minutes').trim();
+      const r = finish(x, w.id, str(f, 'resolution'), me, inv, mins ? Number(mins) : undefined);
       return { ok: r.invoiceCents !== undefined && !r.invoiceApproved ? 'Marked fixed. The invoice is over the limit, so the office will review it.' : 'Marked fixed. The resident will be asked to confirm.' };
     }
     case 'wo_approve': officeOnly(); approveInvoice(x, w.id, me); return { ok: 'Invoice approved.' };
