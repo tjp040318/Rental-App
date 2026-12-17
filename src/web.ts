@@ -28,6 +28,9 @@ import type { NavGroup } from './web/ui.ts';
 import { households } from './web/context.ts';
 import { todayPage, pipelinePage, householdPage, homesPage, rentPage, residentsPage } from './web/staff.ts';
 import { pickerPage, homesListing, renterHome, residentBar } from './web/renter.ts';
+import { renewalsPage, renewalCount } from './web/renewals.ts';
+import { seedRenewals, sendRenewal, remindRenewal, withdrawRenewal, countersignRenewal, acceptRenewal, giveNotice, markRenewalViewed } from './ops/renewals.ts';
+import type { RenewalOption, RenewalTerm } from './ops/renewals.ts';
 import { overview, rentRollPage, delinquencyPage, expiringPage, checksPage, connectionsPage, sendBackCsv, systemsIn, sysName } from './web/reports.ts';
 import {
   WorkflowError, createInquiry, reply, bookTour, markTour, submitApplication, decide, sendLease, sign, remind, countersign,
@@ -60,6 +63,7 @@ function nav(c: WebContext): NavGroup[] {
     can(c, 'leasing.view') || can(c, 'money.view') || can(c, 'reports.view') ? { href: '/', label: 'Today', icon: 'today', count: needs } : undefined,
     leasing ? { href: '/leasing', label: 'Leasing', icon: 'leasing', count: open, match: under('/leasing') } : undefined,
     can(c, 'residents.view') ? { href: '/residents', label: 'Residents', icon: 'residents', match: under('/residents', '/rent') } : undefined,
+    leasing ? { href: '/renewals', label: 'Renewals', icon: 'doc', count: renewalCount(c) } : undefined,
     leasing ? { href: '/homes', label: 'Homes', icon: 'homes' } : undefined,
     can(c, 'maintenance.all') || can(c, 'maintenance.request') ? { href: '/work', label: 'Maintenance', icon: 'work', match: under('/work'), count: workAlerts(c).length } : undefined,
     can(c, 'messages') ? { href: '/messages', label: 'Messages', icon: 'messages', count: unreadCount(c) } : undefined,
@@ -67,7 +71,7 @@ function nav(c: WebContext): NavGroup[] {
     can(c, 'reports.view') ? { href: '/reports', label: 'Reports', icon: 'reports', match: under('/reports', '/rent-roll', '/delinquency', '/expiring', '/checks') } : undefined,
     setupHref ? { href: setupHref, label: 'Setup', icon: 'setup', match: under('/connections', '/users') } : undefined,
   ].filter((i): i is NonNullable<typeof i> => !!i);
-  return [{ items }, { title: 'Coming next', items: [], soon: ['Renewals', 'Move-out'] }];
+  return [{ items }, { title: 'Coming next', items: [], soon: ['Move-out', 'Deposit returns'] }];
 }
 
 /** The tabs across the top of a section, for pages that belong together. Hidden when a role sees only one. */
@@ -107,6 +111,7 @@ const PAGE_PERM: [RegExp, Perm[]][] = [
   [/^\/messages$/, ['messages']],
   [/^\/search$/, ['leasing.view', 'money.view', 'reports.view', 'residents.view']],
   [/^\/residents$/, ['residents.view']],
+  [/^\/renewals$/, ['leasing.view']],
   [/^\/(reports|rent-roll|delinquency|expiring|checks)$/, ['reports.view']],
   [/^\/(connections|send-back\.csv)$/, ['setup.connections']],
   [/^\/users$/, ['users.manage']],
@@ -199,6 +204,10 @@ export function render(c: WebContext, rawUrl: string): Out {
     const p = residentsPage(c, url);
     return staff('Residents', p.body, 'Everyone living here or moving in. Click anyone to open their file.', undefined, { panel: p.panel });
   }
+  if (path === '/renewals') {
+    const p = renewalsPage(c, url);
+    return staff('Renewals', p.body, 'Leases coming up, offers out, and who is staying. Click anyone to open their renewal.', undefined, { panel: p.panel });
+  }
   if (REPORTS[path]) {
     const raw = url.searchParams.get('system') ?? 'all';
     const system = raw === 'all' || systemsIn(c.store).includes(raw) ? raw : 'all';
@@ -238,6 +247,8 @@ export function render(c: WebContext, rawUrl: string): Out {
   const rm = path.match(/^\/renter\/(h\d+)$/);
   if (rm) {
     const h = c.x.ops.get(rm[1]);
+    // A resident opening their own home counts as seeing the renewal offer. Staff previews don't.
+    if (h && c.session?.kind === 'resident' && c.session.subject === h.id) markRenewalViewed(c.x, h.id);
     if (h) return html(renterPage({ ...rmode(c), title: h.name, body: renterHome(c, h), url, who: h.name, bar: residentBar(h, 'home', unreadForRenter(c, h)) }));
   }
   return notFound();
@@ -297,7 +308,8 @@ export function act(c: WebContext, action: string, f: URLSearchParams): { ok: st
       sendLease(x, id, { startDate: str(f, 'startDate'), rentCents: dollars(f, 'rent', 'the rent'), depositCents: dollars(f, 'deposit', 'the deposit'), term, months: term === 'fixed' ? 12 : undefined }, staffName(c));
       return { ok: 'Lease sent for signing (simulated email).' };
     }
-    case 'sign': sign(x, id, str(f, 'signer'), str(f, 'typed'), f.get('agree') === 'yes'); return { ok: 'Signed.' };
+    case 'sign': if (fromRenter(f) !== 'renter') throw new WorkflowError('People sign their own lease, from their portal.');
+      sign(x, id, str(f, 'signer'), str(f, 'typed'), f.get('agree') === 'yes'); return { ok: 'Signed.' };
     case 'remind': remind(x, id, str(f, 'signer')); return { ok: 'Reminder sent (simulated).' };
     case 'countersign': countersign(x, id, staffName(c)); return { ok: 'Countersigned. The move-in checklist is open.' };
     case 'item': {
@@ -357,6 +369,28 @@ export function act(c: WebContext, action: string, f: URLSearchParams): { ok: st
         repairMarkup: pctNum('repairMarkup', 'the repair markup') }, staffName(c));
       return { ok: `Saved the owner's terms for ${p.name}.` };
     }
+    case 'send_renewal': {
+      const opts: RenewalOption[] = [];
+      for (const m of [12, 6, 0] as RenewalTerm[]) if (str(f, `rent${m}`)) opts.push({ months: m, rentCents: dollars(f, `rent${m}`, 'each rent') });
+      const h = sendRenewal(x, id, opts, staffName(c), str(f, 'respondBy') || undefined);
+      return { ok: `Renewal offer sent to ${h.name} (simulated).` };
+    }
+    case 'remind_renewal': remindRenewal(x, id, staffName(c)); return { ok: 'Reminder sent (simulated).' };
+    case 'withdraw_renewal': { const h = withdrawRenewal(x, id, staffName(c)); return { ok: `Withdrawn. ${h.name} no longer sees it.` }; }
+    case 'countersign_renewal': { const h = countersignRenewal(x, id, staffName(c)); return { ok: `Countersigned. ${h.name} is renewed.` }; }
+    case 'renew': {
+      if (fromRenter(f) !== 'renter') throw new WorkflowError('Residents sign their own renewal, from their portal.');
+      const m = Number(str(f, 'term'));
+      if (m !== 12 && m !== 6 && m !== 0) throw new WorkflowError('Pick one of the options.');
+      const h = acceptRenewal(x, id, m as RenewalTerm, str(f, 'signer'), str(f, 'typed'), f.get('agree') === 'yes');
+      return { ok: h.renewal?.status === 'signed' ? 'Signed. The office countersigns next, and you\'ll get a copy.' : 'Signed. Everyone on the lease signs too.' };
+    }
+    case 'give_notice': {
+      const renter = fromRenter(f) === 'renter';
+      const h0 = x.ops.get(id);
+      giveNotice(x, id, str(f, 'moveOut'), str(f, 'reason'), renter ? 'renter' : 'staff', renter ? (h0?.name ?? 'Resident') : staffName(c));
+      return { ok: renter ? 'Got it. We\'ll send your move-out steps (simulated).' : 'Notice recorded.' };
+    }
     case 'autopay': {
       const on = f.get('on') === 'yes';
       setAutopay(x, id, on, str(f, 'method') === 'card' ? 'card' : 'bank');
@@ -378,7 +412,7 @@ const safeBack = (v: string | null) => {
 const withMsg = (to: string, key: 'ok' | 'err', msg: string) => `${to}${to.includes('?') ? '&' : '?'}${key}=${encodeURIComponent(msg)}`;
 
 /** Handles a posted form: run the step, then send the browser back with a short message. */
-const RESIDENT_ACTIONS = new Set(['book_new', 'apply', 'sign', 'pay', 'autopay', 'book_tour', 'item', 'message']);
+const RESIDENT_ACTIONS = new Set(['book_new', 'apply', 'sign', 'pay', 'autopay', 'book_tour', 'item', 'message', 'renew', 'give_notice']);
 /** Repair steps a signed-in resident can take on their own requests. The repair code checks the request is theirs. */
 const RESIDENT_WORK = new Set(['wo_report', 'wo_confirm', 'wo_reopen', 'wo_note', 'wo_cancel']);
 
@@ -599,6 +633,7 @@ export async function loadWebDemo(opts: { ai?: AiProvider } = {}): Promise<WebCo
   seedWork(x);
   seedMessages(x);
   seedOwners(x);
+  seedRenewals(x);
   // Set after seeding, so the sample requests never call (or bill) the AI service.
   x.ai = opts.ai ?? noAi();
   return { store: demo.store, today: demo.today, connections: demo.connections, x, close: demo.close };

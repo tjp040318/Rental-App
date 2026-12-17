@@ -55,6 +55,16 @@ any page to search people, homes and repair jobs. Escape closes whatever is open
   right there: reply, book or move a tour, approve or deny with the numbers in front of
   you, send the lease, remind signers, countersign, hand over keys, record a check,
   post a charge or credit.
+- **Renewals:** leases coming up in the next 120 days, sorted into To offer, Waiting on
+  residents, To countersign, Moving out and Renewed. Open anyone to draft the offer (a
+  suggested rent for 12 months, 6 months and month to month, which you can change),
+  send it, remind, withdraw, record a notice, or countersign. The resident sees each
+  choice at its full monthly price, picks one and signs; everyone on the lease signs the
+  same term. The countersigned renewal is queued back to the system that owns the lease.
+- **Repair time estimates:** every repair request gets an estimate of time on site, with
+  a range and how sure it is. It starts from rules by kind of job and moves toward your
+  own job times as techs record them when they finish. With an AI key set, the AI reads
+  the request too, and its misses are measured and corrected.
 - **Messages:** one inbox for every renter and resident, with unread counts, templates
   (rent reminder, autopay, lease signing, move-in) and a choice of text, email or app.
 - **Leasing:** every renter from first question to move-in, as a board. Click a card
@@ -131,6 +141,10 @@ src/web/work.ts               maintenance board, technician and vendor views, wo
 src/auth/roles.ts             roles, permissions, property limits, demo staff
 src/auth/session.ts           sign-in: password hashes, sessions, try limits
 src/ops/owners.ts             owner terms: management fee, leasing fee, repair markup
+src/ops/renewals.ts           renewals: suggested terms, offer, everyone signs, countersign, notice
+src/ops/estimates.ts          repair time estimates: rules, learning from real job times, the AI's correction
+src/ai/provider.ts            the one AI interface (swap companies here); off unless a key is set
+src/web/renewals.ts           Renewals page and the Renewal tab in the side panel
 public/fonts/                 Inter and Instrument Serif (SIL Open Font License), served from the app
 docs/MODULES.md               module map and build order
 src/demo-data.ts              loads the sample data for the demo and the web page
@@ -154,6 +168,12 @@ in `capabilities.write`. Register it in `src/registry.ts` and add tests against 
 - Every sync is a full pull. Change tracking is by content hash. Incremental pulls come later.
 - The web app runs on sample data and keeps changes in memory, so an online copy resets
   every time it restarts. It isn't wired to a real config yet.
+- AI help is off unless `ANTHROPIC_API_KEY` and `AI_MODEL` are set; everything runs on
+  rules and history without them. Repair photos aren't uploaded yet, so the AI reads the
+  request's words only for now.
+- Renewal terms (the 120-day window, the 4% cap, the short-term premiums) are a starting
+  point, not advice. Rent increase notice rules vary by place and lease; check them with
+  a lawyer. Move-out inspections and deposit returns come next.
 - The morning brief is written by rules, not an AI model. A real AI summary needs a
   pay-per-use API key (a Claude subscription can't power a hosted app).
 - Owner terms are sample terms. Where a connected system sends no payments, collections

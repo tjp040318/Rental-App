@@ -15,6 +15,8 @@ import { fullMonthlyCents } from '../ops/rules.ts';
 import { work, STATUS_LABEL, visibleTo } from '../ops/maintenance.ts';
 import { messages, TEMPLATES, CHANNEL_LABEL, preferredChannel } from '../ops/messages.ts';
 import type { Message, Channel } from '../ops/messages.ts';
+import { renewalPanel } from './renewals.ts';
+import { renewalTodo } from '../ops/renewals.ts';
 
 export const STEP_INDEX: Record<Stage, number> = { inquiry: 0, tour_booked: 0, toured: 1, applied: 2, approved: 3, lease_sent: 3, moving_in: 4, resident: 5, denied: 2, lost: 0 };
 
@@ -134,6 +136,7 @@ export function householdDrawer(c: WebContext, h: Household, base: string, ptab:
     { key: 'overview', label: 'Overview', show: true },
     { key: 'application', label: 'Application', show: !!h.application },
     { key: 'lease', label: 'Lease', show: !!h.lease },
+    { key: 'renewal', label: 'Renewal', show: h.stage === 'resident' && can(c, 'leasing.view') },
     { key: 'money', label: 'Money', show: showMoney },
     { key: 'messages', label: 'Messages', show: can(c, 'messages'), count: unread || undefined },
     { key: 'history', label: 'History', show: true },
@@ -174,6 +177,8 @@ export function householdDrawer(c: WebContext, h: Household, base: string, ptab:
       + card(`<h3>Signatures</h3><ul class="checklist">${l.signers.map((s) => `<li><div class="checkrow"><span class="tick${s.signedAt ? ' on' : ''}">${s.signedAt ? '✓' : ''}</span><span>${esc(s.name)}</span><span class="small muted" style="margin-left:auto">${s.signedAt ? `signed ${esc(fmtWhen(s.signedAt))}` : s.remindedAt ? `reminded ${esc(fmtWhen(s.remindedAt))}` : 'waiting'}</span>
         ${work_ && !s.signedAt && s.role !== 'manager' ? form('remind', h.id, here, `<input type="hidden" name="signer" value="${esc(s.name)}">${button('Remind', 'ghost', 'data-busy="Sending"')}`, 'inline') : ''}</div></li>`).join('')}</ul>`)
       + card(`<h3>Documents (${l.packet.length})</h3><ul class="checklist">${l.packet.map((d) => `<li><strong>${esc(d.title)}</strong><div class="small muted">${esc(d.why)}</div></li>`).join('')}</ul>`);
+  } else if (active === 'renewal') {
+    body = renewalPanel(c, h, here, pop);
   } else if (active === 'money') {
     const b = balance(x, h);
     const pays = x.ops.payments(h.id);
@@ -250,6 +255,8 @@ function actions(c: WebContext, h: Household, here: string, base: string, pop: (
     if (!waiting.length && can(c, 'lease.countersign')) out.push(form('countersign', h.id, here, busy('Countersign and open move-in')));
   }
   if (h.stage === 'moving_in' && h.moveIn?.every((i) => i.who !== 'renter' || i.doneAt) && can(c, 'keys')) out.push(form('keys', h.id, here, busy('Hand over keys')));
+  const rt = h.stage === 'resident' && can(c, 'leasing.view') ? renewalTodo(x, h) : undefined;
+  if (rt) out.push(link(openHref(base, h.id, 'renewal'), rt.who === 'staff' && rt.urgency !== 'soon' ? (rt.title.startsWith('Countersign') ? 'Countersign renewal' : rt.title.startsWith('Offer') ? 'Offer a renewal' : 'See the renewal') : 'See the renewal', rt.who === 'staff' && rt.urgency !== 'soon' ? 'primary' : 'secondary'));
   if ((h.stage === 'resident' || h.stage === 'moving_in') && can(c, 'money.edit')) out.push(moneyButtons(c, h, here, pop));
   if (can(c, 'messages')) out.push(link(openHref(base, h.id, 'messages'), 'Message', 'ghost'));
   return out.join('');

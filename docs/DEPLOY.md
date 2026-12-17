@@ -42,6 +42,10 @@ docker run -p 3000:3000 -e DEMO_PASSWORD=pick-one hairent
 | `ALLOW_OPEN` | Set to `1` to start on a public address with no password. Not recommended. | Off |
 | `HAIRENT_DEMO` | `off` hides the sample sign-in buttons, turns off "View as" and stops staff opening residents' pages. | On |
 | `ACCOUNT_PASSWORD` | Needed when `HAIRENT_DEMO=off`: the password for the accounts (12 characters or more). | |
+| `ANTHROPIC_API_KEY` | Turns on AI help (repair estimates first). A pay-per-use key, billed per request. Keep it in the host's secret settings, never in the code. | Off |
+| `AI_MODEL` | Which model to use. Required with the key; there's no built-in default, so you choose (and pay for) it on purpose. | |
+| `AI_PROVIDER` | `none` turns AI off even with a key set. | `anthropic` when a key is set |
+| `AI_TIMEOUT_MS` | How long to wait for an AI answer before going on without it. | 30000 |
 | `COOKIE_SECURE` | `1` marks the sign-in cookie for https only. It's also set when the host says the visit came over https. | Off |
 
 Every page also needs a sign-in. In demo mode the sign-in page lists sample accounts

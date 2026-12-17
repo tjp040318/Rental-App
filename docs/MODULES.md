@@ -157,7 +157,7 @@ can be swapped without touching the features. Three rules hold everywhere:
 | Leasing | Answers inquiries and books tours after hours, drafts follow-ups for leads that went quiet | Message templates | Planned |
 | Screening | Summarizes an application for the manager (income, history, what's missing). It never decides, and never sees or infers anything the fair housing rules protect | Rule checks (built round 4) | Planned, needs a fair housing review first |
 | Rent | Delinquency risk: who is likely to pay late this month, so the office reaches out early and kindly | Aging buckets and late-fee rules | Planned |
-| Renewals | Suggests the renewal rent from market, the home's history and the chance this household leaves | A capped step toward market rent (round 9) | Planned |
+| Renewals | Suggests the renewal rent from market, the home's history and the chance this household leaves | A capped step toward listed rent (built round 9) | Planned |
 | Messages | Drafts replies in the office's voice, sorts the inbox by urgency, translates | Templates (built round 7) | Planned |
 | Accounting | Flags odd entries: a payment on the wrong ledger, a charge twice, a vendor bill that doesn't match the work order | Data checks (built rounds 1 to 3) | Planned |
 | Owner reports | Writes the month's story for each owner from the numbers | Owner statement (built round 7) | Planned |
@@ -262,6 +262,26 @@ Payments, screening reports and messages are simulated. Nothing is charged or se
   instead of estimating. The Rentvine field names need checking on a live account.
 - **Brief:** written like a person: who, what, how long it's been waiting, then the next
   few, with the wording changing a little each day.
+
+## What round 9 built (AI layer, repair estimates, renewals)
+
+- **AI layer:** one small interface for any AI company (`src/ai/provider.ts`). Off
+  without a key; on with `ANTHROPIC_API_KEY` and `AI_MODEL`. Requests ask for a fixed
+  JSON shape, time out, and fall back quietly when the AI is slow, refuses or errs.
+- **Repair time estimates:** each request gets time on site, a range and how sure it is.
+  Rules by kind of job are the starting point; every finished job records the real time
+  (the clock runs from Start, pauses while waiting on parts, and the tech can correct it),
+  and estimates move toward your own history. With AI on, its reading is blended in and
+  its own misses are measured: if it runs 30% short, it gets nudged up. The office board
+  shows how close estimates have been. Vendors don't see internal estimates.
+- **Renewals:** Renewals page and a Renewal tab in every resident's panel. Suggested
+  terms (a capped step toward listed rent, small premiums for shorter terms), the office
+  edits and sends, the resident compares all-in prices and signs, everyone on the lease
+  signs the same term, the manager countersigns, and the new lease is queued back to the
+  owning system. Notice to move out can come from the resident or be recorded by staff.
+  Offers, countersignatures and move-outs show up on Today and in the brief.
+- **Fix:** staff can no longer sign a lease or renewal on a resident's behalf from the
+  company side.
 
 ## Rules used (check with a North Carolina attorney before real use)
 

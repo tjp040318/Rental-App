@@ -96,6 +96,9 @@ function items(c: WebContext, d: BriefInput): Item[] {
     const h = hh(m);
     if (!h) continue;
     if (/^Send .* the lease/.test(m.title)) out.push({ weight: 8, href: open(h.id), start: `Send ${first(h.name)} the lease`, lead: `${h.name} is approved and ready for the lease.`, next: pick(t, 'lease' + h.id, [`${h.name} is approved and ready for the lease.`, `${first(h.name)}'s lease is ready to send.`]) });
+    else if (/^Countersign .*renewal/.test(m.title)) out.push({ weight: 8.5, href: `/renewals?open=${h.id}&ptab=renewal`, start: `Countersign ${first(h.name)}'s renewal`, lead: `${h.name} signed to stay another term, and the renewal only needs your signature.`, next: `${first(h.name)}'s renewal is signed and needs your countersignature.` });
+    else if (/^Offer .* a renewal/.test(m.title)) out.push({ weight: 6, href: `/renewals?open=${h.id}&ptab=renewal`, start: `Offer ${first(h.name)} a renewal`, lead: `${h.name}'s lease ${m.detail.replace(/^Lease /, '').replace(/, in (\d+) days/, ' ($1 days away)')}, and no renewal offer has gone out yet.`, next: `${first(h.name)}'s lease ends soon with no renewal offer out.` });
+    else if (/ moves out /.test(m.title)) out.push({ weight: 5, href: `/renewals?open=${h.id}&ptab=renewal`, start: `Plan ${first(h.name)}'s move-out`, lead: `${m.title}. The home can be listed now.`, next: `${m.title}.` });
     else if (/^Countersign/.test(m.title)) out.push({ weight: 8.5, href: open(h.id), start: `Countersign ${first(h.name)}'s lease`, lead: `Everyone on ${h.name}'s lease has signed, and it only needs your signature.`, next: `${h.name}'s lease just needs your countersignature.` });
     else if (/^Hand .* the keys/.test(m.title)) out.push({ weight: 8, href: open(h.id), start: `Hand ${first(h.name)} the keys`, lead: `${h.name} has finished the move-in steps and is ready for keys.`, next: `${first(h.name)} is ready for keys.` });
   }

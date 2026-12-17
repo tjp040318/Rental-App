@@ -1,3 +1,4 @@
+import type { Renewal } from './renewals.ts';
 // The renter journey, from first inquiry to paying rent, kept per household.
 // A household is everyone moving in together. Synced residents from an operator's
 // system get a household too, so new and existing renters use the same portal.
@@ -94,6 +95,8 @@ export interface Household {
   syncedLeaseId?: string;              // existing resident: their lease in the connected system
   autopay?: { method: 'bank' | 'card'; on: boolean };
   lostReason?: string;
+  /** The lease renewal or move-out notice, once one is in motion. */
+  renewal?: Renewal;
 }
 
 export interface Charge { id: number; householdId: string; date: string; amountCents: number; description: string; kind: 'rent' | 'deposit' | 'fee' | 'credit' }

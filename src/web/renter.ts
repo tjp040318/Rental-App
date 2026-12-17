@@ -9,6 +9,8 @@ import { CRITERIA_TEXT, FEES, cardFeeCents, fullMonthlyCents, proratedRentCents,
 import { STEP_INDEX } from './panel.ts';
 import { repairsCard } from './work.ts';
 import { unreadForRenter } from './messages.ts';
+import { currentLease, TERM_LABEL } from '../ops/renewals.ts';
+import type { RenewalTerm } from '../ops/renewals.ts';
 
 export function pickerPage(c: WebContext): string {
   const hs = c.x.ops.all();
@@ -153,6 +155,9 @@ export function renterHome(c: WebContext, h: Household): string {
       break;
     }
     case 'resident': {
+      const rn = renewalCard(c, h, here);
+      if (rn.card) parts.push(rn.card);
+      if (rn.more) more.push(rn.more);
       parts.push(nextCard(b.owedCents ? 'Balance due' : 'You\'re all paid up', b.owedCents ? money(b.owedCents) : 'Nothing due', b.owedCents ? payBox(h, b.owedCents, here) : `<p class="muted">Rent is due on the 1st. ${h.autopay?.on ? 'Autopay will pay it.' : 'Turn on autopay so you never think about it.'}</p>`));
       more.push({ id: 'balance', icon: 'pay', title: 'Your balance', sub: b.owedCents ? 'What makes up what you owe' : 'Nothing open right now', value: money(b.owedCents), body: `${b.lines.length ? `<table class="lines">${b.lines.map((l) => `<tr><td>${esc(fmtDate(l.date))} · ${esc(l.description)}</td><td class="num">${money(l.openCents)}</td></tr>`).join('')}${b.paidHereCents ? `<tr><td>Paid here</td><td class="num">-${money(b.paidHereCents)}</td></tr>` : ''}<tr class="total"><td>Balance</td><td class="num">${money(b.owedCents)}</td></tr></table>` : '<p class="muted">You\'re all paid up.</p>'}${b.owedCents ? `<div style="margin-top:14px">${payBox(h, b.owedCents, here)}</div>` : ''}` });
       more.push({ id: 'autopay', icon: 'today', title: 'Autopay', sub: h.autopay?.on ? `Pays rent on the 1st by ${h.autopay.method === 'bank' ? 'bank transfer' : 'card'}` : 'Off. Turn it on and never think about rent', value: h.autopay?.on ? 'On' : 'Off', body: `${h.autopay?.on ? `<p class="muted" style="margin-top:0">On: pays your rent on the 1st by ${h.autopay.method === 'bank' ? 'bank transfer (free)' : 'card'}.</p>${form('autopay', h.id, here, `<input type="hidden" name="on" value="no">${button('Turn off', 'secondary')}`)}` :
@@ -175,6 +180,47 @@ export function renterHome(c: WebContext, h: Household): string {
   }
   const rows = more.map((m) => `<a class="row" href="${m.href ?? `#s-${m.id}`}"><span class="rico">${icon(m.icon, 18)}</span><div style="min-width:0"><div class="t">${esc(m.title)}</div><div class="d">${esc(m.sub)}</div></div>${m.value ? `<span class="v">${esc(m.value)}</span>` : ''}${icon('chevron', 16)}</a>`).join('');
   return `${parts.join('')}<h2>${h.stage === 'resident' ? 'Your home' : 'Everything about your move'}</h2><div class="rows">${rows}</div>${more.filter((m) => !m.href).map((m) => overlay(`s-${m.id}`, m.title, m.body, 'sheet')).join('')}`;
+}
+
+/** The renewal, from the resident's side: compare the options, sign, or say you're moving out. */
+function renewalCard(c: WebContext, h: Household, here: string): { card?: string; more?: More } {
+  const r = h.renewal;
+  const cur = currentLease(c.x, h);
+  const end = r?.leaseEnd ?? cur?.end;
+  const noticeForm = (intro: string) => form('give_notice', h.id, here, `<p class="muted" style="margin-top:0">${intro}</p>${field('Your move-out day', input('moveOut', { type: 'date', value: end ?? addDays(c.today, 30), required: true }))}
+    ${field('Mind telling us why?', input('reason', { placeholder: 'Optional' }))}<p class="small muted">We'll send your move-out steps and how your deposit comes back. Your lease says how much notice it needs.</p>${button('Send my notice', 'secondary', 'style="width:100%;justify-content:center"')}`);
+  const movingRow = (sub: string): More => ({ id: 'moving', icon: 'homes', title: 'Moving out?', sub, body: noticeForm('Tell us the day you\'ll hand back the keys.') });
+  if (!r || r.status === 'withdrawn') return end ? { more: movingRow(`Your lease ends ${fmtDate(end)}`) } : {};
+  if (r.status === 'renewed') {
+    const o = r.options.find((v) => v.months === r.chosen)!;
+    return { more: { id: 'renewal', icon: 'doc', title: 'Your renewal', sub: `${TERM_LABEL[o.months]} from ${fmtDate(r.newStart!)}`, value: `${money(o.rentCents)}/mo`, body: `<table class="lines"><tr><td>New dates</td><td class="num">${esc(fmtDate(r.newStart!))}${r.newEnd ? ` to ${esc(fmtDate(r.newEnd))}` : ', month to month'}</td></tr><tr><td>Rent</td><td class="num">${esc(money(o.rentCents))}</td></tr><tr class="total"><td>Every month, all in</td><td class="num">${esc(money(fullMonthlyCents(o.rentCents)))}</td></tr></table><p class="small muted">Signed by ${esc(r.signers.map((s) => s.name).join(', '))} and the manager.</p>` } };
+  }
+  if (r.status === 'notice') return { card: nextCard('Moving out', fmtDate(r.moveOutDate!), `<p class="muted">Thanks for letting us know. We'll send your move-out checklist and book a walk-through with you. Changed your mind? <a href="/renter/${h.id}/messages">Message the office</a>.</p>`) };
+  if (r.status === 'signed') {
+    const o = r.options.find((v) => v.months === r.chosen)!;
+    return { card: nextCard('Your renewal', 'Signed. The office countersigns next', `<p class="muted">${esc(TERM_LABEL[o.months])} at ${esc(money(o.rentCents))} from ${esc(fmtDate(addDays(r.leaseEnd, 1)))}. You'll get a copy once it's countersigned.</p>`) };
+  }
+  // An offer is out.
+  const unsigned = r.signers.filter((s) => !s.signedAt);
+  const allIn = (cents: number) => fullMonthlyCents(cents);
+  const rows = r.options.map((o) => {
+    const diff = o.rentCents - r.currentRentCents;
+    return `<tr${r.chosen === o.months ? ' class="total"' : ''}><td><strong>${esc(TERM_LABEL[o.months])}</strong><div class="small muted">${diff > 0 ? `${esc(money(diff))} more than now` : 'Same as now'}</div></td><td class="num">${esc(money(allIn(o.rentCents)))}<div class="small muted">a month, all in</div></td></tr>`;
+  }).join('');
+  const picking = r.chosen === undefined && unsigned.length > 0;
+  const label = (o: { months: RenewalTerm; rentCents: number }) => `${TERM_LABEL[o.months]} · ${money(allIn(o.rentCents))} a month, all in · ${o.rentCents > r.currentRentCents ? `${money(o.rentCents - r.currentRentCents)} more than now` : 'same as now'}`;
+  const choice = picking ? radios('term', r.options.map((o): [string, string] => [String(o.months), label(o)]), '12')
+    : r.chosen !== undefined ? `<input type="hidden" name="term" value="${r.chosen}"><p class="small">${esc(r.signers.find((s) => s.signedAt)?.name ?? 'Someone')} picked <strong>${esc(TERM_LABEL[r.chosen].toLowerCase())}</strong>. Everyone on the lease signs the same one.</p>` : '';
+  const late = r.respondBy! < c.today;
+  const signForm = unsigned.length ? form('renew', h.id, here, `${choice}${field('Who is signing', select('signer', unsigned.map((s): [string, string] => [s.name, s.name])))}${field('Type your full name', input('typed', { required: true }))}
+    <label class="check"><input type="checkbox" name="agree" value="yes"><span class="small">I agree to renew on these terms and to sign electronically. Everything else in my lease stays the same.</span></label>${button('Sign my renewal', 'primary', 'style="width:100%;justify-content:center"')}`) : '';
+  const signedLine = r.signers.some((s) => s.signedAt) ? `<p class="small muted">Signed: ${esc(r.signers.filter((s) => s.signedAt).map((s) => s.name).join(', '))}. Still to sign: ${esc(unsigned.map((s) => s.name).join(', '))}.</p>` : '';
+  return {
+    card: nextCard(`Your lease ends ${fmtDate(r.leaseEnd)}`, 'Want to stay? Pick how long', `<p class="muted">${late ? `We asked for an answer by ${esc(fmtDate(r.respondBy!))}. You can still sign below.` : `Answer by ${esc(fmtDate(r.respondBy!))}.`} Prices include every monthly fee, so this is what you'd pay.</p>
+      ${picking ? '' : `<table class="lines">${rows}</table>`}${signedLine}<div style="margin-top:12px">${signForm}</div>
+      <p class="small muted" style="margin:10px 0 0">Questions? <a href="/renter/${h.id}/messages">Message the office</a> · Not staying? <a href="#s-moving">Tell us your move-out day</a></p>`),
+    more: movingRow('Give notice here instead of renewing'),
+  };
 }
 
 interface More { id: string; icon: string; title: string; sub: string; value?: string; body: string ; href?: string }

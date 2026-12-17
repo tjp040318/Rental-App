@@ -162,3 +162,22 @@ export function leasePacket(opts: { yearBuilt?: number; pets: number; vehicles: 
   if (opts.vehicles > 0) docs.push({ key: 'parking', title: 'Parking addendum', why: 'Parking spots and permits for your vehicles.' });
   return docs;
 }
+
+/**
+ * Renewals. Starting points the operator edits, not legal advice: NC has no rent control
+ * and no statute setting renewal notice for a fixed-term lease; the lease itself decides.
+ * Have a North Carolina attorney check these and the renewal letter before real use.
+ */
+export const RENEWAL = {
+  /** Leases ending within this many days show up to offer. */
+  windowDays: 120,
+  /** Offers usually go out about this far ahead. */
+  offerByDays: 90,
+  /** Most a renewal raises rent, as a share of current rent, even when market is higher. */
+  maxIncrease: 0.04,
+  /** Shorter terms cost more because they risk an empty home in a slow month. */
+  sixMonthPremiumCents: 5000,
+  monthToMonthPremiumCents: 15000,
+  /** Notice the sample lease asks for before moving out. The lease decides; check yours. */
+  noticeDays: 30,
+} as const;

@@ -14,6 +14,7 @@ import {
 export interface Ops { store: Store; ops: OpsStore; today: string; now: () => string; /** AI helper; absent or unavailable means rules and history only. */ ai?: AiProvider }
 
 import type { AiProvider } from '../ai/provider.ts';
+import { renewalTodo } from './renewals.ts';
 
 export function makeOps(store: Store, today: string): Ops {
   return {
@@ -471,6 +472,7 @@ export function nextStep(x: Ops, h: Household): Todo | undefined {
         ? { householdId: h.id, title: `${h.name} moves in ${fmtDate(h.lease!.startDate)}`, detail: `${renterOpen.length} move-in step${renterOpen.length > 1 ? 's' : ''} left for them`, urgency: h.lease!.startDate <= addDays(x.today, 3) ? 'today' : 'soon', href, who: 'renter' }
         : { householdId: h.id, title: `Hand ${h.name} the keys`, detail: 'Every move-in step is done', urgency: 'now', href, who: 'staff' };
     }
+    case 'resident': return renewalTodo(x, h);
     default: return undefined;
   }
 }

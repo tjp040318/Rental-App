@@ -1,7 +1,7 @@
 // The one shape every connector follows, whatever system it talks to.
 import type { CanonicalRecord, EntityType } from './model.ts';
 
-export type WriteOperation = 'create_work_order' | 'post_charge' | 'update_work_order_status' | 'create_lease' | 'post_payment';
+export type WriteOperation = 'create_work_order' | 'post_charge' | 'update_work_order_status' | 'create_lease' | 'post_payment' | 'renew_lease';
 
 export interface WriteRequest {
   op: WriteOperation;
