@@ -122,6 +122,7 @@ come later.
 | 2 | **Maintenance and work orders** | Work order board, assign to staff or a vendor, schedule, parts and cost, emergency path, make-ready between residents | Report a problem, permission to enter, track it, confirm it's fixed and rate it | **Built (round 5)** |
 | 3 | **Renewals** | Leases ending list, renewal offers with the new rent, follow-ups, notice to vacate | See the offer, compare terms, sign, or give notice | **Built (round 9)** |
 | 4 | **Move-out and deposits** | Move-out inspection against the move-in report, itemized deductions, deposit return within NC's 30 days | Give notice, book the walk-through, see deductions, get the refund | **Built (round 10)** |
+| 4b | **Unit turns** | Opens when the keys come back: inspection damage plus the usual steps, sent to technicians and vendors as work orders, an estimate that learns from past turns, at-risk warnings before the next move-in, ready written back | — (the next resident just gets a home that's ready) | **Built (round 11)** |
 | 5 | **Messages** | One inbox per household (text, email, portal), templates, bulk notices | Message the office, get notices in one place | **Built (round 7)**, sending simulated |
 | 6 | **Accounting basics** | Ledger per household, deposit trust account, bank deposits, owner statements, payables for vendors | Statement and payment history | Partly built: ledgers, checks and money orders, charges and credits, owner statements (round 7). Bank and payables later |
 | 7 | **Reports and owner view** | Rent roll, who owes, leases ending, occupancy, leasing funnel, work order times, owner reports | — | Partly built (rounds 1 to 3) |
@@ -158,6 +159,7 @@ can be swapped without touching the features. Three rules hold everywhere:
 | Screening | Summarizes an application for the manager (income, history, what's missing). It never decides, and never sees or infers anything the fair housing rules protect | Rule checks (built round 4) | Planned, needs a fair housing review first |
 | Rent | Delinquency risk: who is likely to pay late this month, so the office reaches out early and kindly | Aging buckets and late-fee rules | Planned |
 | Move-out | Compares the move-in and move-out notes and photos room by room and flags what reads as damage vs normal wear. It never sets an amount or sends anything; the manager decides every charge | Rules sort each note into wear, damage or look again, and price damage from your guide, prorated for age (built round 10) | **Built (round 10)** for notes. Photo comparison needs real uploads and a key |
+| Unit turns | Reads the inspection and the planned steps and suggests what's missing, with its own day count. Suggestions only, added by a person | Built-in days per step, pulled toward how long your turns really took (built round 11) | **Built (round 11)** |
 | Renewals | Suggests the renewal rent from market, the home's history and the chance this household leaves | A capped step toward listed rent (built round 9) | Planned |
 | Messages | Drafts replies in the office's voice, sorts the inbox by urgency, translates | Templates (built round 7) | Planned |
 | Accounting | Flags odd entries: a payment on the wrong ledger, a charge twice, a vendor bill that doesn't match the work order | Data checks (built rounds 1 to 3) | Planned |
@@ -307,6 +309,33 @@ Payments, screening reports and messages are simulated. Nothing is charged or se
   approve deposits (manager, accountant, owner) change charges or send the statement.
 - **AI:** with a key, a second reading of the inspection notes flags rooms where it
   disagrees with the rules. It never changes a charge.
+
+## What round 11 built (unit turns)
+
+- **A turn opens on its own** when the keys come back. Damage from the move-out
+  inspection becomes repair steps (a wall patch, a carpet), rooms marked look again
+  become checks, then the usual paint, floors, clean, locks, alarms and a final walk. If
+  the inspection changes later, the turn picks up the new steps and keeps what's sent.
+- **Unit turns page** with In progress, Coming up and Ready. Coming up flags a move-out
+  whose next move-in is too close before the keys are even back (Oak Ridge 202 has one
+  day between Avery Brooks and Marcus Lee).
+- **Steps go to people as work orders.** Tick steps and send them to a technician at
+  that property or a vendor as one work order, marked urgent when the turn is at risk. A
+  step is done when its work order is fixed, so nobody ticks things twice. Steps the
+  office does itself get Done; a skip needs a reason.
+- **Estimate that learns.** Steps in the same phase overlap, phases add up, and the
+  total is stretched by how long your turns really took against the built-in days. Every
+  turn marked ready is saved and moves the next estimate. Each turn shows the date it'll
+  be ready, the move-in it has to beat, days empty and rent lost so far.
+- **Mark ready** only when every step is done or skipped. It's queued back to the
+  system that owns the home.
+- **Everywhere else:** a chip on Homes, a line on each work order, a link from the
+  move-out, to-dos on Today and in the morning brief, and a count in the menu.
+- **Permissions:** the maintenance office (owner, property manager, supervisor) runs
+  turns at their properties. Leasing staff can look. Technicians and vendors see only
+  their work order, with a line saying which turn it's for.
+- **AI:** with a key, a second look at the plan suggests missing steps in gold. Nothing
+  is added until someone presses Add.
 
 ## Rules used (check with a North Carolina attorney before real use)
 

@@ -12,6 +12,15 @@ import type { DeductionKind } from '../ops/rules.ts';
 import { ROOMS, moveOutBucket, moveOutTodo, statementDraft, statementDue, finalDue, daysBetween, kindLabel, moveInReport } from '../ops/moveout.ts';
 import type { MoveOutBucket, DepositStatement, Deduction, RoomCheck } from '../ops/moveout.ts';
 import { householdDrawer, openHref, personCell } from './panel.ts';
+import { turns, viewTurn } from '../ops/turns.ts';
+
+/** After the keys are back: where the home's turn stands, for anyone who can open it. */
+function turnLink(c: WebContext, h: Household): string {
+  const t = turns(c.x).all().find((r) => r.fromHouseholdId === h.id);
+  if (!t || !(can(c, 'leasing.view') || can(c, 'maintenance.all'))) return '';
+  const v = viewTurn(c.x, t);
+  return `<div class="small"><a href="/turns/${t.id}">${t.status === 'ready' ? 'Home turned and ready' : `Turn under way, ${v.done} of ${v.total} steps`}</a>${v.atRisk ? ` ${chip('At risk', 'bad')}` : ''}</div>`;
+}
 
 const BUCKETS: { key: MoveOutBucket; label: string; empty: string }[] = [
   { key: 'upcoming', label: 'Moving out', empty: 'Nobody has given notice.' },
@@ -112,7 +121,7 @@ export function moveOutPanel(c: WebContext, h: Household, here: string, pop: (id
   out.push(card(`<dl class="facts">${fact('Move-out day', `${esc(fmtDate(m.moveOutDate))} <span class="small muted">${left > 0 ? `in ${left} days` : left === 0 ? 'today' : `${-left} days ago`}</span>`)}
     ${fact('Forwarding address', m.forwardingAddress ? esc(m.forwardingAddress) + (editable ? ` <a class="small" href="${pop(`m-addr-${h.id}`, `${h.name}'s forwarding address`, addressBox)}">Change</a>` : '') : `<span class="chip warn">Not given yet</span>${editable ? ` <a class="small" href="${pop(`m-addr-${h.id}`, `${h.name}'s forwarding address`, addressBox)}">Add it</a>` : ''}`)}
     ${fact('Walk-through', m.walkthroughAt ? esc(fmtWhen(m.walkthroughAt)) + (editable && m.status === 'planned' ? ` <a class="small" href="${pop(`m-walk-${h.id}`, `Walk-through with ${h.name}`, walkBox)}">Move</a>` : '') : `<span class="dim">Not booked</span>${editable && m.status === 'planned' ? ` <a class="small" href="${pop(`m-walk-${h.id}`, `Walk-through with ${h.name}`, walkBox)}">Book it</a>` : ''}`)}
-    ${fact('Keys back', m.keysBackAt ? `${esc(fmtWhen(m.keysBackAt))}${m.keysBy ? ` · ${esc(m.keysBy)}` : ''}` : '<span class="dim">Not yet</span>')}
+    ${fact('Keys back', m.keysBackAt ? `${esc(fmtWhen(m.keysBackAt))}${m.keysBy ? ` · ${esc(m.keysBy)}` : ''}${turnLink(c, h)}` : '<span class="dim">Not yet</span>')}
     ${fact('Deposit held', m.depositCents !== undefined ? `${esc(money(m.depositCents))} <span class="small muted">${m.depositFrom === 'lease' ? 'from the lease signed here' : 'entered by the office'}</span>` : '<span class="chip warn">Not on file</span>')}</dl>
     <ul class="checklist">${m.steps.map((s) => `<li><div class="checkrow"><span class="tick${s.doneAt ? ' on' : ''}">${s.doneAt ? '✓' : ''}</span><span>${esc(s.label)} <span class="dim small">${s.key === 'keys' ? 'office marks it' : 'renter'}</span></span></div></li>`).join('')}</ul>`));
 

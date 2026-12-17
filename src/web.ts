@@ -34,7 +34,7 @@ import type { RenewalOption, RenewalTerm } from './ops/renewals.ts';
 import { overview, rentRollPage, delinquencyPage, expiringPage, checksPage, connectionsPage, sendBackCsv, systemsIn, sysName } from './web/reports.ts';
 import {
   WorkflowError, createInquiry, reply, bookTour, markTour, submitApplication, decide, sendLease, sign, remind, countersign,
-  completeItem, handOverKeys, markLost, pay, setAutopay, nextStep, makeOps, fmtDate, fmtWhen, recordPayment, postAdjustment,
+  completeItem, handOverKeys, markLost, pay, setAutopay, nextStep, makeOps, fmtDate, fmtWhen, recordPayment, postAdjustment, unitInfo,
 } from './ops/leasing.ts';
 import { sendMessage, TEMPLATES, personalize, seedMessages } from './ops/messages.ts';
 import type { ApplicationInput } from './ops/leasing.ts';
@@ -42,6 +42,8 @@ import { seedWorkflows } from './ops/seed.ts';
 import { seedWork } from './ops/maintenance.ts';
 import { seedMoveOuts, saveForwardingAddress, bookWalkthrough, markMoveOutStep, recordInspection, keysBack, setDeposit, addDeduction, keepDeduction, removeDeduction, sendStatement, ROOMS } from './ops/moveout.ts';
 import { moveOutsPage, moveOutCount } from './web/moveouts.ts';
+import { turnsPage, turnPage, turnAct, turnCount } from './web/turns.ts';
+import { seedTurns, seedTurnHistory, turns } from './ops/turns.ts';
 import type { DeductionKind } from './ops/rules.ts';
 import { toCents } from './model.ts';
 import { aiFromEnv, noAi } from './ai/provider.ts';
@@ -56,7 +58,10 @@ const FONT_DIR = join(root, 'public/fonts');
 function nav(c: WebContext): NavGroup[] {
   const r = role(userOf(c).role);
   const under = (...ps: string[]) => (path: string) => ps.some((p) => path === p || path.startsWith(p + '/'));
-  if (r.portal === 'maintenance') return [{ items: [{ href: '/work', label: workTitle(c), icon: 'work', match: under('/work'), count: r.id === 'maintenance_supervisor' ? workAlerts(c).length : undefined }] }];
+  if (r.portal === 'maintenance') return [{ items: [
+    { href: '/work', label: workTitle(c), icon: 'work', match: under('/work'), count: r.id === 'maintenance_supervisor' ? workAlerts(c).length : undefined },
+    ...(can(c, 'maintenance.all') ? [{ href: '/turns', label: 'Unit turns', icon: 'homes', match: under('/turns'), count: turnCount(c) }] : []),
+  ] }];
   const all = households(c);
   const open = all.filter((h) => !['resident', 'moved_out', 'denied', 'lost'].includes(h.stage)).length;
   const leasing = can(c, 'leasing.view');
@@ -69,13 +74,14 @@ function nav(c: WebContext): NavGroup[] {
     leasing ? { href: '/renewals', label: 'Renewals', icon: 'doc', count: renewalCount(c) } : undefined,
     leasing || can(c, 'deposits.return') ? { href: '/moveouts', label: 'Move-outs', icon: 'homes', count: moveOutCount(c) } : undefined,
     leasing ? { href: '/homes', label: 'Homes', icon: 'homes' } : undefined,
+    leasing || can(c, 'maintenance.all') ? { href: '/turns', label: 'Unit turns', icon: 'homes', match: under('/turns'), count: can(c, 'maintenance.all') ? turnCount(c) : undefined } : undefined,
     can(c, 'maintenance.all') || can(c, 'maintenance.request') ? { href: '/work', label: 'Maintenance', icon: 'work', match: under('/work'), count: workAlerts(c).length } : undefined,
     can(c, 'messages') ? { href: '/messages', label: 'Messages', icon: 'messages', count: unreadCount(c) } : undefined,
     can(c, 'money.view') ? { href: '/accounting', label: 'Accounting', icon: 'accounting', match: under('/accounting') } : undefined,
     can(c, 'reports.view') ? { href: '/reports', label: 'Reports', icon: 'reports', match: under('/reports', '/rent-roll', '/delinquency', '/expiring', '/checks') } : undefined,
     setupHref ? { href: setupHref, label: 'Setup', icon: 'setup', match: under('/connections', '/users') } : undefined,
   ].filter((i): i is NonNullable<typeof i> => !!i);
-  return [{ items }, { title: 'Coming next', items: [], soon: ['Unit turns', 'Vendor invoices'] }];
+  return [{ items }, { title: 'Coming next', items: [], soon: ['Vendor invoices'] }];
 }
 
 /** The tabs across the top of a section, for pages that belong together. Hidden when a role sees only one. */
@@ -117,6 +123,7 @@ const PAGE_PERM: [RegExp, Perm[]][] = [
   [/^\/residents$/, ['residents.view']],
   [/^\/renewals$/, ['leasing.view']],
   [/^\/moveouts$/, ['leasing.view', 'deposits.return']],
+  [/^\/turns(\/t\d+)?$/, ['maintenance.all', 'leasing.view']],
   [/^\/(reports|rent-roll|delinquency|expiring|checks)$/, ['reports.view']],
   [/^\/(connections|send-back\.csv)$/, ['setup.connections']],
   [/^\/users$/, ['users.manage']],
@@ -216,6 +223,14 @@ export function render(c: WebContext, rawUrl: string): Out {
   if (path === '/moveouts') {
     const p = moveOutsPage(c, url);
     return staff('Move-outs', p.body, 'Who is leaving, the walk-through, and the deposit statement inside the NC deadline. Click anyone to open their move-out.', undefined, { panel: p.panel });
+  }
+  if (path === '/turns') return staff('Unit turns', turnsPage(c, url), 'Getting each empty home ready for the next resident, and how long it really takes');
+  const tm = path.match(/^\/turns\/(t\d+)$/);
+  if (tm) {
+    const t = turns(c.x).get(tm[1]);
+    if (!t) return notFound();
+    if (!seesProp(c, t.propertyId)) return page('Not one of your properties', `<p>This home is at a property ${esc(u.name)} isn't assigned to.</p>`, 403);
+    return staff(`Turn: ${(unitInfo(c.x, t.unitId)?.label ?? t.unitId).replace(', unit', '')}`, turnPage(c, t), t.status === 'ready' ? 'Ready for the next resident' : 'Getting the home ready for the next resident');
   }
   if (REPORTS[path]) {
     const raw = url.searchParams.get('system') ?? 'all';
@@ -453,6 +468,16 @@ export function post(c: WebContext, rawUrl: string, body: string): Out {
   if (!m) return html('<p>Not found</p>', 404);
   const f = new URLSearchParams(body);
   const back = safeBack(f.get('back'));
+  if (m[1].startsWith('turn_')) {
+    // Turn steps check the role and the property themselves.
+    try {
+      const r = turnAct(c, m[1], f);
+      return redirect(withMsg(r.to ?? back, 'ok', r.ok));
+    } catch (e) {
+      if (e instanceof WorkflowError) return redirect(withMsg(back, 'err', e.message));
+      throw e;
+    }
+  }
   if (m[1].startsWith('wo_')) {
     // Maintenance steps check the role, the property and who the job is assigned to themselves.
     const residentOf = back.match(/^\/renter\/(h\d+)(\/|$)/)?.[1];
@@ -666,7 +691,10 @@ export async function loadWebDemo(opts: { ai?: AiProvider } = {}): Promise<WebCo
   seedMessages(x);
   seedOwners(x);
   seedRenewals(x);
+  // Past turns first, so a turn that opens while the move-outs are seeded starts from a learned estimate.
+  seedTurnHistory(x);
   seedMoveOuts(x);
+  seedTurns(x);
   // Set after seeding, so the sample requests never call (or bill) the AI service.
   x.ai = opts.ai ?? noAi();
   return { store: demo.store, today: demo.today, connections: demo.connections, x, close: demo.close };

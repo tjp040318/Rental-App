@@ -16,6 +16,7 @@ import {
 import { fmtMinutes, shortMinutes, accuracy } from '../ops/estimates.ts';
 import type { WorkOrder, WoCategory, WoPriority, Actor, Audience } from '../ops/maintenance.ts';
 import { toCents } from '../model.ts';
+import { turnLine } from './turns.ts';
 
 // ── Who sees what ──────────────────────────────────────────────────────────
 
@@ -30,7 +31,7 @@ export function seesWork(c: WebContext, w: WorkOrder): boolean {
 export const workList = (c: WebContext) => work(c.x).all().filter((w) => seesWork(c, w));
 export const workAlerts = (c: WebContext) => can(c, 'maintenance.all') ? alerts(c.x, workList(c)) : [];
 
-function actor(c: WebContext): Actor {
+export function actor(c: WebContext): Actor {
   const u = userOf(c);
   const kind = u.role === 'technician' ? 'tech' : u.role === 'vendor' ? 'vendor' : 'office';
   return { kind, name: u.name, userId: u.id };
@@ -197,7 +198,7 @@ export function workOrderPage(c: WebContext, w: WorkOrder): string {
   // Where and who. Phone and email only for the office.
   const unit = unitInfo(c.x, w.unitId);
   const residentLine = !h ? 'Nobody lives here right now' : vendor ? `${h.name.split(' ')[0]} (contact through the office)` : h.name;
-  panels.push(card(`<h3>Where</h3><dl class="kv"><dt>Home</dt><dd>${esc(unit?.label ?? '')}</dd><dt>Resident</dt><dd>${office && h ? `<a href="/leasing/${h.id}">${esc(residentLine)}</a>` : esc(residentLine)}</dd>
+  panels.push(card(`<h3>Where</h3><dl class="kv"><dt>Home</dt><dd>${esc(unit?.label ?? '')}</dd>${turnLine(c, w.turnId)}<dt>Resident</dt><dd>${office && h ? `<a href="/leasing/${h.id}">${esc(residentLine)}</a>` : esc(residentLine)}</dd>
     ${office && h ? `<dt>Phone</dt><dd>${esc(h.phone ?? 'Not on file')}</dd><dt>Email</dt><dd>${esc(h.email ?? 'Not on file')}</dd>` : ''}
     <dt>Assigned to</dt><dd>${esc(w.assignee?.name ?? 'Nobody yet')}${w.assignee?.kind === 'vendor' ? ` (vendor${w.accepted ? '' : ', not accepted yet'})` : ''}</dd>
     ${w.window ? `<dt>Visit</dt><dd>${esc(fmtWindow(w.window))}</dd>` : ''}${w.limitCents !== undefined && (office || vendor) ? `<dt>Limit</dt><dd>${money(w.limitCents)} without approval</dd>` : ''}

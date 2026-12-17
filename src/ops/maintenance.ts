@@ -57,6 +57,8 @@ export interface WorkOrder {
   clock?: { since?: string; minutes: number };
   /** Minutes the job really took, recorded when it's marked fixed. Feeds the next estimate. */
   actualMinutes?: number;
+  /** The unit turn this job is part of, when it's work between residents. */
+  turnId?: string;
 }
 export interface WoEvent { id: number; woId: string; at: string; kind: Actor['kind']; by: string; text: string; audience: Audience }
 

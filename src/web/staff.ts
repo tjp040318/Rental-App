@@ -1,7 +1,7 @@
 // Staff side: what needs doing today, the leasing pipeline, each household's file,
 // available homes, rent, and residents.
 import type { WebContext } from './context.ts';
-import { can, households, homes, feeIssues, seesPropName, userOf, seesHousehold } from './context.ts';
+import { can, households, homes, feeIssues, seesPropName, userOf, seesHousehold, seesProp } from './context.ts';
 import { whoCan } from '../auth/roles.ts';
 import { esc, card, chip, stat, table, form, button, field, input, select, stepper, APP_NAME, tabs, drawer, avatar, icon } from './ui.ts';
 import {
@@ -13,6 +13,8 @@ import type { Household, Stage } from '../ops/types.ts';
 import { CRITERIA_TEXT, FEES, ncLateFeeCapCents, fullMonthlyCents, addDays } from '../ops/rules.ts';
 import { unreadFromRenters, TEMPLATES } from '../ops/messages.ts';
 import { householdRepairs, workAlerts } from './work.ts';
+import { turnChip } from './turns.ts';
+import { turns, turnTodos, comingTurns } from '../ops/turns.ts';
 import { morningBrief } from './brief.ts';
 import { householdDrawer, openHref, STEP_INDEX, STAGE_CHIP, history, historyList, personCell } from './panel.ts';
 export { householdDrawer, openHref, STEP_INDEX } from './panel.ts';
@@ -42,7 +44,14 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
   const todos = hs.map((h) => nextStep(x, h)).filter((t): t is Todo => !!t).sort((a, b) => ORDER[a.urgency] - ORDER[b.urgency]);
   // A decision or countersignature only shows as "yours" to someone who can do it.
   const mineOk = (t: Todo) => (!/^Decide on/.test(t.title) || can(c, 'screening.decide')) && (!/^Countersign/.test(t.title) || can(c, 'lease.countersign')) && (!/^Offer .* a renewal/.test(t.title) || can(c, 'lease.send')) && (!/deposit (statement|accounting)$/.test(t.title) || can(c, 'deposits.return')) && (!/^Get the keys back/.test(t.title) || can(c, 'keys'));
-  const mine = todos.filter((t) => t.who === 'staff' && mineOk(t));
+  const turnWork: Todo[] = can(c, 'maintenance.all') ? [
+    ...turnTodos(x, turns(x).all().filter((t) => seesProp(c, t.propertyId))),
+    // A move-out with a move-in right behind it: worth planning before the keys are back.
+    ...comingTurns(x).filter((r) => r.atRisk && r.next && seesProp(c, unitInfo(x, r.unitId)?.property.id)).map((r): Todo => ({
+      title: `Plan the turn at ${r.label.replace(', unit', '')}`, detail: `${Math.max(0, r.gapDays!)} day${r.gapDays === 1 ? '' : 's'} between ${r.h.name} moving out ${fmtDate(r.moveOut)} and ${r.next!.h.name} moving in; a turn usually takes ${r.estimate.days} days`,
+      urgency: 'today', href: '/turns?tab=coming', who: 'staff' })),
+  ] : [];
+  const mine = [...todos.filter((t) => t.who === 'staff' && mineOk(t)), ...turnWork].sort((a, b) => ORDER[a.urgency] - ORDER[b.urgency]);
   const theirs = todos.filter((t) => t.who === 'renter' || (t.who === 'staff' && !mineOk(t)));
   const owed = money_ ? households(c).filter((h) => h.stage === 'resident').map((h) => ({ h, b: balance(x, h) })).filter((r) => r.b.owedCents > 0) : [];
   const fees = money_ ? feeIssues(c) : [];
@@ -243,7 +252,7 @@ export function homesPage(c: WebContext): string {
   const rows = homes(c).map((a) => [
     `<strong>${esc(a.label)}</strong>`, esc([a.beds ? `${a.beds} bed` : '', a.baths ? `${a.baths} bath` : '', a.sqft ? `${a.sqft} sq ft` : ''].filter(Boolean).join(' · ') || '—'),
     esc(money(a.rentCents)), `<strong>${esc(money(a.monthlyTotalCents))}</strong>`, a.availableFrom <= c.today ? chip('Now', 'good') : esc(fmtDate(a.availableFrom)),
-    a.heldBy ? chip(`Held for ${a.heldBy}`, 'indigo') : a.interested ? chip(`${a.interested} interested`, 'teal') : '<span class="dim">No leads yet</span>',
+    (a.heldBy ? chip(`Held for ${a.heldBy}`, 'indigo') : a.interested ? chip(`${a.interested} interested`, 'teal') : '<span class="dim">No leads yet</span>') + turnChip(c, a.unitId),
   ]);
   return `<p class="muted" style="margin-top:-6px">Empty now, or the lease ends in the next 75 days with nothing lined up. The monthly total includes every required fee (${esc(FEES.monthly.map((f) => `${f.label.toLowerCase()} ${money(f.cents)}`).join(', '))}), so the advertised price is the real price.</p>
     ${table(['Home', 'Size', 'Rent', 'Monthly total', 'Available', 'Status'], rows, { numeric: [2, 3] })}

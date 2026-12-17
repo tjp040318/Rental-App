@@ -96,10 +96,10 @@ export function connectionsPage(ctx: WebContext): string {
     if (c.capabilities.write.length === 0) return 'Sends on the next sync once write access is turned on for this connection';
     return 'Sends on the next sync';
   };
-  const OPS: Record<string, string> = { create_lease: 'New lease', post_payment: 'Payment', create_work_order: 'Work order', post_charge: 'Charge', update_work_order_status: 'Work order update', renew_lease: 'Lease renewal', deposit_disposition: 'Deposit statement' };
+  const OPS: Record<string, string> = { create_lease: 'New lease', post_payment: 'Payment', create_work_order: 'Work order', post_charge: 'Charge', update_work_order_status: 'Work order update', renew_lease: 'Lease renewal', deposit_disposition: 'Deposit statement', unit_ready: 'Home ready' };
   const waiting = outbox.map((o) => {
     const r = JSON.parse(o.request) as { op: string; payload: Record<string, unknown> };
-    const what = r.op === 'deposit_disposition' ? `${money(Number(r.payload.depositCents))} deposit, ${money(Number(r.payload.refundCents))} back` : r.op === 'renew_lease' ? `${(r.payload.residents as string[]).join(', ')}, ${r.payload.term} from ${r.payload.startDate}` : r.op === 'create_lease' ? `${(r.payload.residents as string[]).join(', ')}, from ${r.payload.startDate}` : r.op === 'post_payment' ? `${money(Number(r.payload.amountCents))} by ${r.payload.method}` : '';
+    const what = r.op === 'unit_ready' ? `Ready ${r.payload.readyDate}, ${r.payload.turnDays} days` : r.op === 'deposit_disposition' ? `${money(Number(r.payload.depositCents))} deposit, ${money(Number(r.payload.refundCents))} back` : r.op === 'renew_lease' ? `${(r.payload.residents as string[]).join(', ')}, ${r.payload.term} from ${r.payload.startDate}` : r.op === 'create_lease' ? `${(r.payload.residents as string[]).join(', ')}, from ${r.payload.startDate}` : r.op === 'post_payment' ? `${money(Number(r.payload.amountCents))} by ${r.payload.method}` : '';
     return [esc(OPS[r.op] ?? r.op), esc(what), esc(byConn.get(o.connector_id)?.label.replace(/ from \/.*$/, '').replace(/\(http:\/\/127\.0\.0\.1[^)]*\)/, '').trim() ?? o.connector_id), `<span class="chip ${o.status === 'pending' ? 'warn' : o.status === 'done' ? 'good' : 'bad'}">${esc(o.status === 'pending' ? 'Waiting' : o.status)}</span>`, `<span class="small muted" style="white-space:normal">${esc(how(o.connector_id))}</span>`];
   });
   const files = [...new Set(outbox.filter((o) => o.status === 'pending' && byConn.get(o.connector_id)?.route === 'file_import').map((o) => o.connector_id))];

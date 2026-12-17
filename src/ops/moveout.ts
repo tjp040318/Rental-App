@@ -10,6 +10,7 @@ import type { Lease } from '../model.ts';
 import { MOVE_OUT, DEDUCTION_KINDS, DAMAGE_GUIDE, WEAR_WORDS, addDays } from './rules.ts';
 import type { DeductionKind } from './rules.ts';
 import type { AiImage } from '../ai/provider.ts';
+import { openTurn, syncInspection } from './turns.ts';
 
 export const ROOMS = ['Kitchen', 'Bathroom', 'Living room', 'Bedrooms', 'Floors and walls'] as const;
 
@@ -210,6 +211,7 @@ export function recordInspection(x: Ops, id: string, notes: Record<string, strin
   const dmg = rooms.filter((r) => r.reading === 'damage').length;
   const unclear = rooms.filter((r) => r.reading === 'unclear').length;
   put(x, h, 'staff', `${by} did the move-out inspection: ${dmg ? `${dmg} room${dmg > 1 ? 's' : ''} with damage` : 'no damage found'}${unclear ? `, ${unclear} to look at again` : ''}${before ? '' : '. No move-in report on file to compare against'}`);
+  if (m.keysBackAt) syncInspection(x, h, by);
   if (x.ai?.available) void readInspectionWithAi(x, id).catch(() => undefined);
   return h;
 }
@@ -242,7 +244,11 @@ export function keysBack(x: Ops, id: string, by: string): Household {
   done(x, m, 'keys');
   h.stage = 'moved_out';
   syncUnpaid(x, h, m);
-  return put(x, h, 'staff', `${by} got the keys back. The deposit statement is due by ${fmtDate(statementDue(m)!)} (30 days)`);
+  put(x, h, 'staff', `${by} got the keys back. The deposit statement is due by ${fmtDate(statementDue(m)!)} (30 days)`);
+  // The home is empty now: the turn to get it ready for the next resident starts.
+  const t = openTurn(x, h, by);
+  if (t) x.ops.log(h.id, x.now(), 'system', `Unit turn ${t.id.toUpperCase()} opened to get the home ready for the next resident`);
+  return h;
 }
 
 /** The deposit on file in the owning system, when the lease wasn't signed here. */

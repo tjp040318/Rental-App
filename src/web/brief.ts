@@ -94,7 +94,15 @@ function items(c: WebContext, d: BriefInput): Item[] {
 
   for (const m of d.mine) {
     const h = hh(m);
-    if (!h) continue;
+    if (!h) {
+      // Unit turns: about a home, not a household.
+      const home = m.title.replace(/^Send the turn work for /, '').replace(/ (won't be ready for .*|is ready to mark ready)$/, '');
+      if (/ won't be ready for /.test(m.title)) out.push({ weight: 9.2, href: m.href, start: `Speed up the turn at ${home}`, lead: `${m.title}. ${m.detail.replace(/;/, ', with')}.`, next: `${m.title}.` });
+      else if (/is ready to mark ready$/.test(m.title)) out.push({ weight: 6.5, href: m.href, start: `Mark ${home} ready`, lead: `Every step of the turn at ${home} is done, so it can be marked ready.`, next: `${home} is ready to be marked ready.` });
+      else if (/^Plan the turn at /.test(m.title)) out.push({ weight: 7.5, href: m.href, start: `Plan the turn at ${m.title.replace(/^Plan the turn at /, '')}`, lead: `${m.title.replace(/^Plan the turn at /, '')} has ${m.detail.replace(/; a turn usually takes /, ', and a turn here usually takes ')}. Line up the crew or a vendor now.`, next: `${m.title.replace(/^Plan the turn at /, '')} has a tight gap between residents.` });
+      else if (/^Send the turn work/.test(m.title)) out.push({ weight: 7, href: m.href, start: `Send the turn work for ${home}`, lead: `The turn at ${home} has ${m.detail.replace(/ not sent to anyone yet/, ' nobody is on yet')}.`, next: `The turn at ${home} still has work nobody is on.` });
+      continue;
+    }
     if (/^Send .* the lease/.test(m.title)) out.push({ weight: 8, href: open(h.id), start: `Send ${first(h.name)} the lease`, lead: `${h.name} is approved and ready for the lease.`, next: pick(t, 'lease' + h.id, [`${h.name} is approved and ready for the lease.`, `${first(h.name)}'s lease is ready to send.`]) });
     else if (/^Countersign .*renewal/.test(m.title)) out.push({ weight: 8.5, href: `/renewals?open=${h.id}&ptab=renewal`, start: `Countersign ${first(h.name)}'s renewal`, lead: `${h.name} signed to stay another term, and the renewal only needs your signature.`, next: `${first(h.name)}'s renewal is signed and needs your countersignature.` });
     else if (/^Offer .* a renewal/.test(m.title)) out.push({ weight: 6, href: `/renewals?open=${h.id}&ptab=renewal`, start: `Offer ${first(h.name)} a renewal`, lead: `${h.name}'s lease ${m.detail.replace(/^Lease /, '').replace(/, in (\d+) days/, ' ($1 days away)')}, and no renewal offer has gone out yet.`, next: `${first(h.name)}'s lease ends soon with no renewal offer out.` });
