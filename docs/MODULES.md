@@ -81,9 +81,9 @@ never a phone number, email or balance, and messages go through the job.
 | See balances, payments and rent | ✓ | ✓ | ✓ |   | ✓ |   |   |   |
 | Post charges and credits, fix late fees | ✓ | ✓ | ✓ |   | ✓ |   |   |   |
 | Approve deposit deductions and refunds | ✓ | ✓ | ✓ |   | ✓ |   |   |   |
-| Ledger, trust account, owner statements, vendor bills | ✓ | ✓ |   |   | ✓ |   |   |   |
+| Ledger, trust account, owner statements, pay approved vendor bills | ✓ | ✓ |   |   | ✓ |   |   |   |
 | See reports | ✓ | ✓ | ✓ |   | ✓ |   |   |   |
-| See and assign every work order, approve vendor costs | ✓ | ✓ | ✓ |   |   | ✓ |   |   |
+| See and assign every work order, review vendor invoices | ✓ | ✓ | ✓ |   |   | ✓ |   |   |
 | Log repair requests for residents and see their status | ✓ | ✓ | ✓ | ✓ |   |   |   |   |
 | See and update work orders assigned to them |   |   |   |   |   |   | ✓ |   |
 | See their own jobs, send invoices and photos |   |   |   |   |   |   |   | ✓ |
@@ -123,6 +123,7 @@ come later.
 | 3 | **Renewals** | Leases ending list, renewal offers with the new rent, follow-ups, notice to vacate | See the offer, compare terms, sign, or give notice | **Built (round 9)** |
 | 4 | **Move-out and deposits** | Move-out inspection against the move-in report, itemized deductions, deposit return within NC's 30 days | Give notice, book the walk-through, see deductions, get the refund | **Built (round 10)** |
 | 4b | **Unit turns** | Opens when the keys come back: inspection damage plus the usual steps, sent to technicians and vendors as work orders, an estimate that learns from past turns, at-risk warnings before the next move-in, ready written back | — (the next resident just gets a home that's ready) | **Built (round 11)** |
+| 4c | **Vendor invoices** | Every bill checked against its work order and the vendor's agreed rates (hourly, trip, parts markup), the job clock and the job's limit, plus copies sent twice. Clean bills approve themselves; the rest wait for the office, which approves with a reason, sends back with an offer, or voids. Accounting pays approved bills. Approvals and payments go back to the property's system | — (vendors send itemized bills from their job and correct ones sent back) | **Built (round 12)**, payment simulated |
 | 5 | **Messages** | One inbox per household (text, email, portal), templates, bulk notices | Message the office, get notices in one place | **Built (round 7)**, sending simulated |
 | 6 | **Accounting basics** | Ledger per household, deposit trust account, bank deposits, owner statements, payables for vendors | Statement and payment history | Partly built: ledgers, checks and money orders, charges and credits, owner statements (round 7). Bank and payables later |
 | 7 | **Reports and owner view** | Rent roll, who owes, leases ending, occupancy, leasing funnel, work order times, owner reports | — | Partly built (rounds 1 to 3) |
@@ -154,7 +155,7 @@ can be swapped without touching the features. Three rules hold everywhere:
 |--------|----------------|---------------|--------|
 | Maintenance | Reads the request and photos: time on site, tech or vendor, likely parts, a one-line note for the supervisor. Learns from the real time on every finished job | Rules by kind of job, pulled toward your own job times | **Built (round 9)**. Photos need real uploads first |
 | Maintenance | Triage: spots emergencies and safety risks in the wording, picks the kind of job, merges duplicates in the same building | Keyword emergency check (built round 5) | Planned |
-| Maintenance | Vendor invoice check: flags a bill far above what that job usually costs | Over-the-limit approval (built round 5) | Planned |
+| Vendor invoices | Reads a pasted bill the line-by-line reader couldn't, and takes a second look at every bill for prices high for the work or work that doesn't match the job. Suggestions only: the office decides whether to use the reading, and AI never approves or pays | Checks against the agreed rates, the job clock, the limit, the math and copies; a rules reader for pasted bills (built round 12) | **Built (round 12)** |
 | Leasing | Answers inquiries and books tours after hours, drafts follow-ups for leads that went quiet | Message templates | Planned |
 | Screening | Summarizes an application for the manager (income, history, what's missing). It never decides, and never sees or infers anything the fair housing rules protect | Rule checks (built round 4) | Planned, needs a fair housing review first |
 | Rent | Delinquency risk: who is likely to pay late this month, so the office reaches out early and kindly | Aging buckets and late-fee rules | Planned |
@@ -162,7 +163,7 @@ can be swapped without touching the features. Three rules hold everywhere:
 | Unit turns | Reads the inspection and the planned steps and suggests what's missing, with its own day count. Suggestions only, added by a person | Built-in days per step, pulled toward how long your turns really took (built round 11) | **Built (round 11)** |
 | Renewals | Suggests the renewal rent from market, the home's history and the chance this household leaves | A capped step toward listed rent (built round 9) | Planned |
 | Messages | Drafts replies in the office's voice, sorts the inbox by urgency, translates | Templates (built round 7) | Planned |
-| Accounting | Flags odd entries: a payment on the wrong ledger, a charge twice, a vendor bill that doesn't match the work order | Data checks (built rounds 1 to 3) | Planned |
+| Accounting | Flags odd entries: a payment on the wrong ledger, a charge twice | Data checks (built rounds 1 to 3) | Planned |
 | Owner reports | Writes the month's story for each owner from the numbers | Owner statement (built round 7) | Planned |
 | Morning brief | Writes the brief from the day's facts | Written by rules (round 8) | Ready to switch on with a key |
 
@@ -336,6 +337,40 @@ Payments, screening reports and messages are simulated. Nothing is charged or se
   their work order, with a line saying which turn it's for.
 - **AI:** with a key, a second look at the plan suggests missing steps in gold. Nothing
   is added until someone presses Add.
+
+## What round 12 built (vendor invoices)
+
+- **Every bill is checked against its job.** Was the job sent to this vendor and marked
+  fixed; do the lines and tax add up; is labor at the agreed hourly rate; is the trip
+  charge the agreed one, and only one; are parts within the agreed markup over the
+  receipt, and is there a receipt for parts over $100; do the hours fit the job clock;
+  is it over the job's limit; is it a second copy of a bill already in. The page shows
+  what the job comes to at the agreed rates next to what was billed.
+- **Clean bills approve themselves.** Anything flagged waits on the Vendor invoices page.
+  A warning (over the limit, not itemized) needs only the OK. A mismatch with the job or
+  the rates needs a reason, which goes on the record. A copy can't be approved, only
+  voided.
+- **Send back** with what's wrong (drafted from the checks) and what the company would
+  pay. The vendor sees why on the job and sends a corrected invoice, which is checked
+  again and replaces the old one.
+- **Pay** approved bills in one run, by bank transfer or check (simulated, reference
+  SIM-...). Whoever approved a bill can't also pay it. Approvals and payments are queued
+  back to the system that owns the property.
+- **Vendors** finish a job with an itemized bill (their agreed rates filled in), see each
+  bill's state on their jobs, and never see the office's notes. The office keeps each
+  vendor's rates on the Vendors tab, with what they billed and how often a check caught
+  something.
+- **Bills that came by email:** paste the text and it's read line by line. Lines it can't
+  read are flagged, not dropped.
+- **Everywhere else:** the owner statement takes off approved bills only and notes bills
+  still in review; a turn shows its vendor bills; Today and the morning brief say what's
+  to review or pay; the menu shows a count.
+- **Permissions:** the maintenance office (owner, regional and property managers,
+  supervisor) reviews; accounting (owner, regional manager, accountant) pays. The
+  accountant sees invoices but not the repair board.
+- **AI:** with a key, it reads a pasted bill the rules couldn't, offered to the office to
+  use or not, and takes a second look at every bill for prices that look high for the
+  work. It never approves, changes or pays a bill.
 
 ## Rules used (check with a North Carolina attorney before real use)
 

@@ -70,6 +70,11 @@ any page to search people, homes and repair jobs. Escape closes whatever is open
   repair steps plus the usual make-ready list. Send steps to a technician or vendor as
   work orders, see the estimate (it learns from how long your turns really took), the
   move-in it has to beat and the rent lost while empty, then mark the home ready.
+- **Vendor invoices:** every vendor bill checked against its work order and the
+  vendor's agreed rates, the job clock and the job's limit, and copies sent twice. Clean
+  bills approve themselves; the rest wait for the office to approve with a reason, send
+  back, or void. Accounting pays approved bills (simulated). Approved bills feed the
+  owner statement. Paste a bill that came by email and it's read line by line.
 - **Repair time estimates:** every repair request gets an estimate of time on site, with
   a range and how sure it is. It starts from rules by kind of job and moves toward your
   own job times as techs record them when they finish. With an AI key set, the AI reads

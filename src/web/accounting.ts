@@ -8,13 +8,13 @@ import { balance, unitInfo, money, fmtDate, fmtWhen, METHOD_LABEL } from '../ops
 import { rentRoll, delinquency, dataChecks } from '../product/reports.ts';
 import { openHref } from './panel.ts';
 import { statementDraft, statementDue, finalDue, daysBetween } from '../ops/moveout.ts';
-import { work } from '../ops/maintenance.ts';
+import { repairsFor, pendingFor } from '../ops/invoices.ts';
 import type { Property, Unit, Lease, LedgerEntry } from '../model.ts';
 
 import { contractFor, managementFee, feeLabel } from '../ops/owners.ts';
 import type { OwnerContract } from '../ops/owners.ts';
 
-export interface OwnerStatement { propertyId: string; name: string; month: string; billedCents: number; collectedCents: number; collectedHereCents: number; feeCents: number; repairsCents: number; repairs: { title: string; cents: number }[]; netCents: number; owedCents: number; units: number; occupied: number; estimated: boolean; contract: OwnerContract; contractIsDefault: boolean; leases: number; leasingFeesCents: number; markupCents: number }
+export interface OwnerStatement { propertyId: string; name: string; month: string; billedCents: number; collectedCents: number; collectedHereCents: number; feeCents: number; repairsCents: number; repairs: { title: string; cents: number }[]; netCents: number; owedCents: number; units: number; occupied: number; estimated: boolean; contract: OwnerContract; contractIsDefault: boolean; leases: number; leasingFeesCents: number; markupCents: number; pendingCents: number; pending: number }
 
 /** One statement per property for the month that holds `today`: what was billed, collected, spent and sent on. */
 export function ownerStatements(c: WebContext): OwnerStatement[] {
@@ -28,7 +28,6 @@ export function ownerStatements(c: WebContext): OwnerStatement[] {
   const rr = rentRoll(store);
   const dq = delinquency(store, c.today);
   const pays = x.ops.payments().filter((p) => p.at.slice(0, 7) === month);
-  const wos = work(x).all();
   return props.map((p) => {
     const mine = units.filter((u) => u.propertyId === p.id);
     const rows = rr.filter((r) => r.property === p.name);
@@ -42,8 +41,9 @@ export function ownerStatements(c: WebContext): OwnerStatement[] {
     const synced = estimated ? Math.max(0, billedCents - unpaid) : ledger.filter((e) => e.kind === 'payment' && ofProp(e)).reduce((s, e) => s + Math.abs(e.amountCents), 0);
     const here = pays.filter((pay) => { const h = x.ops.get(pay.householdId); return !!h && unitInfo(x, h.unitId)?.property.id === p.id; }).reduce((s, pay) => s + pay.amountCents, 0);
     const collectedCents = synced + here;
-    const fixed = wos.filter((w) => w.propertyId === p.id && w.invoiceCents && (w.doneAt ?? w.closedAt ?? w.createdAt).slice(0, 7) === month);
-    const repairs = fixed.map((w) => ({ title: w.title, cents: w.invoiceCents! }));
+    // Only vendor bills the office approved count; bills still in review are noted, not deducted.
+    const repairs = repairsFor(x, p.id, month).map((r) => ({ title: r.vendor ? `${r.title} · ${r.vendor}` : r.title, cents: r.cents }));
+    const held = pendingFor(x, p.id, month);
     const repairsCents = repairs.reduce((s, r) => s + r.cents, 0);
     const { contract, isDefault } = contractFor(x, p);
     const feeCents = managementFee(contract, collectedCents, occ.length);
@@ -51,7 +51,7 @@ export function ownerStatements(c: WebContext): OwnerStatement[] {
     const leasingFeesCents = newLeases * contract.leasingFeeCents;
     const markupCents = Math.round((repairsCents * contract.repairMarkup) / 10000);
     const owedCents = dq.filter((d) => d.property === p.name).reduce((s, d) => s + d.owedCents, 0);
-    return { propertyId: p.id, name: p.name, month, billedCents, collectedCents, collectedHereCents: here, feeCents, repairsCents, repairs, netCents: collectedCents - feeCents - leasingFeesCents - repairsCents - markupCents, owedCents, units: mine.length, occupied: occ.length, estimated, contract, contractIsDefault: isDefault, leases: newLeases, leasingFeesCents, markupCents };
+    return { propertyId: p.id, name: p.name, month, billedCents, collectedCents, collectedHereCents: here, feeCents, repairsCents, repairs, netCents: collectedCents - feeCents - leasingFeesCents - repairsCents - markupCents, owedCents, units: mine.length, occupied: occ.length, estimated, contract, contractIsDefault: isDefault, leases: newLeases, leasingFeesCents, markupCents, pendingCents: held.reduce((t, i) => t + i.totalCents, 0), pending: held.length };
   });
 }
 
@@ -71,6 +71,7 @@ function statementCard(s: OwnerStatement, canEdit: boolean): string {
     ${line('Net to owner', s.netCents, 'total')}
     ${s.contractIsDefault ? `<p class="note warn small" style="margin:10px 0 0">No contract on file, so this uses an ${feeLabel(s.contract)} placeholder. Add the owner's terms to fix it.</p>` : ''}
     ${s.estimated ? `<p class="small muted" style="margin:10px 0 0">This property's system only sends what is still owed, so collections are rent billed minus this month's unpaid charges. Connect its payments for exact figures.</p>` : ''}
+    ${s.pending ? `<p class="small muted" style="margin:10px 0 0">${s.pending} vendor invoice${s.pending === 1 ? '' : 's'} for ${esc(money(s.pendingCents))} still in review, so not taken off yet. <a href="/invoices?tab=review">See them</a></p>` : ''}
     ${s.owedCents ? `<p class="small muted" style="margin:10px 0 0">Residents still owe ${esc(money(s.owedCents))} here. It shows up once it's paid.</p>` : ''}
     ${canEdit ? `<div class="sfoot"><a class="btn ghost" href="#contract-${esc(s.propertyId)}">Edit the owner's terms</a>${s.contract.updatedBy ? `<span class="small muted">Last changed by ${esc(s.contract.updatedBy)}</span>` : ''}</div>` : ''}
   </article>`;

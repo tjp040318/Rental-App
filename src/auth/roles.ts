@@ -18,7 +18,7 @@ export type Perm =
   | 'money.view'          // balances, payments, rent page, late-fee checks
   | 'money.edit'          // post charges and credits, fix late fees, refunds (next rounds)
   | 'deposits.return'     // approve move-out deductions and deposit refunds (next rounds)
-  | 'accounting'          // ledger, trust account, owner statements, vendor bills (next rounds)
+  | 'accounting'          // ledger, trust account, owner statements, paying approved vendor bills
   | 'messages'            // message renters and residents, one at a time or in bulk
   | 'reports.view'        // rent roll, who owes, leases ending, data problems
   | 'maintenance.all'     // every work order: assign, schedule, approve vendor costs
@@ -40,7 +40,7 @@ export const PERM_LABEL: Record<Perm, string> = {
   'money.view': 'See balances, payments and rent',
   'money.edit': 'Post charges and credits, fix late fees',
   'deposits.return': 'Approve deposit deductions and refunds',
-  'accounting': 'Ledger, trust account, owner statements, vendor bills',
+  'accounting': 'Ledger, trust account, owner statements, paying vendor bills',
   'messages': 'Message renters and residents',
   'reports.view': 'See reports',
   'maintenance.all': 'See and assign every work order, approve vendor costs',

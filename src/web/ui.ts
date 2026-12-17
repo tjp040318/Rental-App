@@ -65,6 +65,7 @@ const ICON_PATHS: Record<string, string> = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   pay: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
   doc: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  invoice: '<path d="M5 3h14v18l-2.5-1.5L14 21l-2-1.5L10 21l-2.5-1.5L5 21z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
   renewals: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
   'move-out': '<path d="M10 17l5-5-5-5M15 12H3M21 3v18"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
@@ -489,6 +490,14 @@ details.addstep{margin-top:10px}details.addstep[open] form{margin-top:10px;paddi
 /* Decisions, notes, small pieces */
 .decide{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 14px}.decide div{background:var(--rail);border-radius:10px;padding:10px 12px}.decide dt{font-size:11px;color:var(--ink-3);font-weight:600;text-transform:uppercase;letter-spacing:.06em}.decide dd{margin:2px 0 0;font-weight:650;font-size:16px}
 .note.warn{background:var(--warn-air);border-color:rgba(150,80,15,.18);color:var(--warn-ink,var(--warn))}
+.note.bad{background:var(--bad-air);border-color:rgba(160,40,40,.18);color:var(--bad)}
+/* Vendor invoices: the checks, the bill fields, a pasted bill */
+ul.checks{list-style:none;margin:0;padding:0}ul.checks li{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--hair);line-height:1.4}ul.checks li:last-child{border-bottom:0}
+.ck{flex:none;width:20px;height:20px;border-radius:99px;display:grid;place-items:center;font-size:11px;font-weight:800;margin-top:1px}
+.ck.ok{background:var(--good-air);color:var(--good)}.ck.warn{background:var(--warn-air);color:var(--warn)}.ck.bad{background:var(--bad-air);color:var(--bad)}
+.billgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 12px;margin:6px 0 10px}.billgrid .wide{grid-column:1/-1}
+pre.billtext{white-space:pre-wrap;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--sunk);border:1px solid var(--hair);border-radius:10px;padding:10px 12px;margin:8px 0 0;max-height:260px;overflow:auto}
+textarea.billtext{min-height:150px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
 .unreadnote{display:flex;gap:8px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--brand-2-air);color:var(--brand-2);text-decoration:none;font-weight:550;margin-bottom:12px}
 form.inline{display:inline}
 .tabbar .dot{position:absolute;top:2px;right:calc(50% - 20px);min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--accent-fill);color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;font-style:normal}.tabbar a{position:relative}

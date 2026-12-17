@@ -16,6 +16,7 @@ import { householdRepairs, workAlerts } from './work.ts';
 import { turnChip } from './turns.ts';
 import { turns, turnTodos, comingTurns } from '../ops/turns.ts';
 import { morningBrief } from './brief.ts';
+import { myInvoiceTodos } from './invoices.ts';
 import { householdDrawer, openHref, STEP_INDEX, STAGE_CHIP, history, historyList, personCell } from './panel.ts';
 export { householdDrawer, openHref, STEP_INDEX } from './panel.ts';
 import { rentRoll } from '../product/reports.ts';
@@ -44,6 +45,8 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
   const todos = hs.map((h) => nextStep(x, h)).filter((t): t is Todo => !!t).sort((a, b) => ORDER[a.urgency] - ORDER[b.urgency]);
   // A decision or countersignature only shows as "yours" to someone who can do it.
   const mineOk = (t: Todo) => (!/^Decide on/.test(t.title) || can(c, 'screening.decide')) && (!/^Countersign/.test(t.title) || can(c, 'lease.countersign')) && (!/^Offer .* a renewal/.test(t.title) || can(c, 'lease.send')) && (!/deposit (statement|accounting)$/.test(t.title) || can(c, 'deposits.return')) && (!/^Get the keys back/.test(t.title) || can(c, 'keys'));
+  // Vendor invoices to review or pay. Without the leasing queue they sit with the money.
+  const bills = myInvoiceTodos(c);
   const turnWork: Todo[] = can(c, 'maintenance.all') ? [
     ...turnTodos(x, turns(x).all().filter((t) => seesProp(c, t.propertyId))),
     // A move-out with a move-in right behind it: worth planning before the keys are back.
@@ -51,7 +54,7 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
       title: `Plan the turn at ${r.label.replace(', unit', '')}`, detail: `${Math.max(0, r.gapDays!)} day${r.gapDays === 1 ? '' : 's'} between ${r.h.name} moving out ${fmtDate(r.moveOut)} and ${r.next!.h.name} moving in; a turn usually takes ${r.estimate.days} days`,
       urgency: 'today', href: '/turns?tab=coming', who: 'staff' })),
   ] : [];
-  const mine = [...todos.filter((t) => t.who === 'staff' && mineOk(t)), ...turnWork].sort((a, b) => ORDER[a.urgency] - ORDER[b.urgency]);
+  const mine = [...todos.filter((t) => t.who === 'staff' && mineOk(t)), ...turnWork, ...(leasing ? bills : [])].sort((a, b) => ORDER[a.urgency] - ORDER[b.urgency]);
   const theirs = todos.filter((t) => t.who === 'renter' || (t.who === 'staff' && !mineOk(t)));
   const owed = money_ ? households(c).filter((h) => h.stage === 'resident').map((h) => ({ h, b: balance(x, h) })).filter((r) => r.b.owedCents > 0) : [];
   const fees = money_ ? feeIssues(c) : [];
@@ -63,6 +66,7 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
 
   const moneyRows: string[] = [];
   if (fees.length) moneyRows.push(`<a class="q" href="/accounting?tab=fees">${avatar('NC')}<div style="min-width:0"><div class="t">${fees.length === 1 ? 'A late fee breaks' : `${fees.length} late fees break`} North Carolina's rules</div><div class="d">${esc(fees.map((f) => `${f.residents}, ${money(f.feeCents)}`).join('; '))}. The limit is the greater of $15 or 5% of rent.</div></div><div class="m">${chip('Fix', 'bad')}</div>${icon('chevron', 16)}</a>`);
+  if (!leasing) for (const b of bills) moneyRows.push(`<a class="q" href="${esc(b.href)}">${avatar(b.title)}<div style="min-width:0"><div class="t">${esc(b.title)}</div><div class="d">${esc(b.detail)}</div></div><div class="m">${urgencyChip(b.urgency)}</div>${icon('chevron', 16)}</a>`);
   if (owed.length) moneyRows.push(`<a class="q" href="/accounting?tab=receivables">${avatar('$ R')}<div style="min-width:0"><div class="t">${owed.length} households owe ${money(owed.reduce((s, r) => s + r.b.owedCents, 0))}</div><div class="d">Biggest: ${esc(owed.slice().sort((a, b) => b.b.owedCents - a.b.owedCents).slice(0, 2).map((r) => `${r.h.name} ${money(r.b.owedCents)}`).join(', '))}</div></div><div class="m">${chip('Rent', 'warn')}</div>${icon('chevron', 16)}</a>`);
 
   const tabList = [
@@ -89,7 +93,7 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
   const side = leasing ? `${card(`<div class="eyebrow">Tours coming up</div>${tours.length ? `<ul class="closelist">${tours.map((h) => `<li>${avatar(h.name)}<div style="min-width:0"><a href="${esc(openHref(base, h.id))}"><strong>${esc(h.name)}</strong></a><div class="small muted">${esc(fmtWhen(h.tour!.at))} · ${esc(tourKindLabel(h.tour!.kind))}</div></div></li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No tours booked.</p>'}`)}
     ${card(`<div class="eyebrow">Move-ins coming up</div>${moving.length ? `<ul class="closelist">${moving.map((h) => `<li>${avatar(h.name)}<div style="min-width:0"><a href="${esc(openHref(base, h.id))}"><strong>${esc(h.name)}</strong></a><div class="small muted">${esc(fmtDate(h.lease!.startDate))} · ${esc(unitInfo(x, h.unitId)?.label.replace(', unit', ' ') ?? '')}</div></div></li>`).join('')}</ul>` : '<p class="muted" style="margin:0">None scheduled.</p>'}`)}` : '';
 
-  const brief = morningBrief(c, { mine, tours, moving, owed, fees, repairs, base, openHref });
+  const brief = morningBrief(c, { mine: leasing ? mine : [...mine, ...bills], tours, moving, owed, fees, repairs, base, openHref });
   const first = userOf(c).name.split(' ')[0];
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';

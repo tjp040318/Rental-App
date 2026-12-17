@@ -3,6 +3,7 @@
 // One turn page holds the steps (from the move-out inspection plus the usual list),
 // who each step went to, the estimate that learns from your past turns, the AI's
 // second look, and the button that marks the home ready and tells the source system.
+import { turnBills } from './invoices.ts';
 import type { WebContext } from './context.ts';
 import { can, seesProp, staffName, userOf } from './context.ts';
 import { esc, card, chip, stat, table, tabs, form, button, field, input, select } from './ui.ts';
@@ -123,6 +124,7 @@ export function turnPage(c: WebContext, t: Turn): string {
     <dt>Next resident</dt><dd>${v.next ? `${can(c, 'leasing.view') ? `<a href="${openHref('/leasing', v.next.h.id)}">${esc(v.next.h.name)}</a>` : esc(v.next.h.name)}, moves in ${esc(fmtDate(v.next.date))}` : '<span class="dim">Nobody yet</span>'}</dd>
     ${v.readyBy ? `<dt>Ready by</dt><dd>${esc(fmtDate(v.readyBy))}</dd>` : ''}
     <dt>${t.status === 'ready' ? 'Was empty' : 'Empty so far'}</dt><dd>${plural(v.daysEmpty, 'day')}, about ${esc(money(v.lostCents))} in rent</dd>
+    ${turnBills(c, t.id)}
     ${t.status === 'ready' ? `<dt>Marked ready</dt><dd>${esc(fmtWhen(t.readyAt!))}${t.readyMarkedBy ? ` · ${esc(t.readyMarkedBy)}` : ''}</dd>` : ''}
   </dl>`);
 

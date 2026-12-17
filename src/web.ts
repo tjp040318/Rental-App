@@ -34,7 +34,7 @@ import type { RenewalOption, RenewalTerm } from './ops/renewals.ts';
 import { overview, rentRollPage, delinquencyPage, expiringPage, checksPage, connectionsPage, sendBackCsv, systemsIn, sysName } from './web/reports.ts';
 import {
   WorkflowError, createInquiry, reply, bookTour, markTour, submitApplication, decide, sendLease, sign, remind, countersign,
-  completeItem, handOverKeys, markLost, pay, setAutopay, nextStep, makeOps, fmtDate, fmtWhen, recordPayment, postAdjustment, unitInfo,
+  completeItem, handOverKeys, markLost, pay, setAutopay, nextStep, makeOps, fmtDate, fmtWhen, recordPayment, postAdjustment, unitInfo, money,
 } from './ops/leasing.ts';
 import { sendMessage, TEMPLATES, personalize, seedMessages } from './ops/messages.ts';
 import type { ApplicationInput } from './ops/leasing.ts';
@@ -44,6 +44,8 @@ import { seedMoveOuts, saveForwardingAddress, bookWalkthrough, markMoveOutStep, 
 import { moveOutsPage, moveOutCount } from './web/moveouts.ts';
 import { turnsPage, turnPage, turnAct, turnCount } from './web/turns.ts';
 import { seedTurns, seedTurnHistory, turns } from './ops/turns.ts';
+import { seedInvoices, invoices } from './ops/invoices.ts';
+import { invoicesPage, invoicePage, invoiceAct, invoiceCount } from './web/invoices.ts';
 import type { DeductionKind } from './ops/rules.ts';
 import { toCents } from './model.ts';
 import { aiFromEnv, noAi } from './ai/provider.ts';
@@ -61,6 +63,7 @@ function nav(c: WebContext): NavGroup[] {
   if (r.portal === 'maintenance') return [{ items: [
     { href: '/work', label: workTitle(c), icon: 'work', match: under('/work'), count: r.id === 'maintenance_supervisor' ? workAlerts(c).length : undefined },
     ...(can(c, 'maintenance.all') ? [{ href: '/turns', label: 'Unit turns', icon: 'homes', match: under('/turns'), count: turnCount(c) }] : []),
+    ...(can(c, 'maintenance.all') ? [{ href: '/invoices', label: 'Vendor invoices', icon: 'invoice', match: under('/invoices'), count: invoiceCount(c) || undefined }] : []),
   ] }];
   const all = households(c);
   const open = all.filter((h) => !['resident', 'moved_out', 'denied', 'lost'].includes(h.stage)).length;
@@ -76,12 +79,13 @@ function nav(c: WebContext): NavGroup[] {
     leasing ? { href: '/homes', label: 'Homes', icon: 'homes' } : undefined,
     leasing || can(c, 'maintenance.all') ? { href: '/turns', label: 'Unit turns', icon: 'homes', match: under('/turns'), count: can(c, 'maintenance.all') ? turnCount(c) : undefined } : undefined,
     can(c, 'maintenance.all') || can(c, 'maintenance.request') ? { href: '/work', label: 'Maintenance', icon: 'work', match: under('/work'), count: workAlerts(c).length } : undefined,
+    can(c, 'maintenance.all') || can(c, 'accounting') ? { href: '/invoices', label: 'Vendor invoices', icon: 'invoice', match: under('/invoices'), count: invoiceCount(c) || undefined } : undefined,
     can(c, 'messages') ? { href: '/messages', label: 'Messages', icon: 'messages', count: unreadCount(c) } : undefined,
     can(c, 'money.view') ? { href: '/accounting', label: 'Accounting', icon: 'accounting', match: under('/accounting') } : undefined,
     can(c, 'reports.view') ? { href: '/reports', label: 'Reports', icon: 'reports', match: under('/reports', '/rent-roll', '/delinquency', '/expiring', '/checks') } : undefined,
     setupHref ? { href: setupHref, label: 'Setup', icon: 'setup', match: under('/connections', '/users') } : undefined,
   ].filter((i): i is NonNullable<typeof i> => !!i);
-  return [{ items }, { title: 'Coming next', items: [], soon: ['Vendor invoices'] }];
+  return [{ items }];
 }
 
 /** The tabs across the top of a section, for pages that belong together. Hidden when a role sees only one. */
@@ -124,6 +128,7 @@ const PAGE_PERM: [RegExp, Perm[]][] = [
   [/^\/renewals$/, ['leasing.view']],
   [/^\/moveouts$/, ['leasing.view', 'deposits.return']],
   [/^\/turns(\/t\d+)?$/, ['maintenance.all', 'leasing.view']],
+  [/^\/invoices(\/i\d+)?$/, ['maintenance.all', 'accounting']],
   [/^\/(reports|rent-roll|delinquency|expiring|checks)$/, ['reports.view']],
   [/^\/(connections|send-back\.csv)$/, ['setup.connections']],
   [/^\/users$/, ['users.manage']],
@@ -231,6 +236,14 @@ export function render(c: WebContext, rawUrl: string): Out {
     if (!t) return notFound();
     if (!seesProp(c, t.propertyId)) return page('Not one of your properties', `<p>This home is at a property ${esc(u.name)} isn't assigned to.</p>`, 403);
     return staff(`Turn: ${(unitInfo(c.x, t.unitId)?.label ?? t.unitId).replace(', unit', '')}`, turnPage(c, t), t.status === 'ready' ? 'Ready for the next resident' : 'Getting the home ready for the next resident');
+  }
+  if (path === '/invoices') return staff('Vendor invoices', invoicesPage(c, url), 'Each vendor bill checked against its job and the agreed rates, then approved and paid');
+  const im = path.match(/^\/invoices\/(i\d+)$/);
+  if (im) {
+    const i = invoices(c.x).get(im[1]);
+    if (!i) return notFound();
+    if (i.propertyId ? !seesProp(c, i.propertyId) : u.properties !== 'all') return page('Not one of your properties', `<p>This invoice is for a property ${esc(u.name)} isn't assigned to.</p>`, 403);
+    return staff(`${i.vendorName} ${i.number}`, invoicePage(c, i), `Invoice ${i.id.toUpperCase()} · ${money(i.totalCents)}`);
   }
   if (REPORTS[path]) {
     const raw = url.searchParams.get('system') ?? 'all';
@@ -478,6 +491,16 @@ export function post(c: WebContext, rawUrl: string, body: string): Out {
       throw e;
     }
   }
+  if (m[1].startsWith('inv_')) {
+    // Invoice steps check the role, the property and the vendor themselves.
+    try {
+      const r = invoiceAct(c, m[1], f);
+      return redirect(withMsg(r.to ?? back, 'ok', r.ok));
+    } catch (e) {
+      if (e instanceof WorkflowError) return redirect(withMsg(back, 'err', e.message));
+      throw e;
+    }
+  }
   if (m[1].startsWith('wo_')) {
     // Maintenance steps check the role, the property and who the job is assigned to themselves.
     const residentOf = back.match(/^\/renter\/(h\d+)(\/|$)/)?.[1];
@@ -695,6 +718,8 @@ export async function loadWebDemo(opts: { ai?: AiProvider } = {}): Promise<WebCo
   seedTurnHistory(x);
   seedMoveOuts(x);
   seedTurns(x);
+  // Vendor bills last: they check against finished jobs and turns.
+  seedInvoices(x);
   // Set after seeding, so the sample requests never call (or bill) the AI service.
   x.ai = opts.ai ?? noAi();
   return { store: demo.store, today: demo.today, connections: demo.connections, x, close: demo.close };

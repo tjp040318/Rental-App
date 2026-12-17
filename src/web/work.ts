@@ -17,6 +17,8 @@ import { fmtMinutes, shortMinutes, accuracy } from '../ops/estimates.ts';
 import type { WorkOrder, WoCategory, WoPriority, Actor, Audience } from '../ops/maintenance.ts';
 import { toCents } from '../model.ts';
 import { turnLine } from './turns.ts';
+import { billFields, linesFrom, invoiceRow, correctForm, vendorInvoices, sentMessage, flagWords } from './invoices.ts';
+import { invoiceFor, submitInvoice, approve as approveBill, flags as billFlags } from '../ops/invoices.ts';
 
 // ── Who sees what ──────────────────────────────────────────────────────────
 
@@ -160,12 +162,11 @@ function vendorJobs(c: WebContext): string {
   const mine = workList(c);
   const offers = mine.filter((w) => w.status === 'assigned' && !w.accepted);
   const active = mine.filter((w) => OPEN.includes(w.status) && w.accepted).sort(byWindow);
-  const billed = mine.filter((w) => w.invoiceCents !== undefined).reverse();
   return `<p class="muted" style="margin-top:-6px">Jobs ${esc(userOf(c).name)} has been sent. You see the address, the problem and entry instructions. Residents' phone numbers and accounts stay with the office; message through the job.</p>
     <h2>New jobs to accept</h2>${list(c, offers, 'No new jobs.', (w) => `up to ${money(w.limitCents ?? DEFAULT_LIMIT_CENTS)} without approval`)}
     <h2>Your schedule</h2>${list(c, active, 'Nothing scheduled.', (w) => w.window ? '' : 'pick a time')}
-    <h2>Invoices</h2>${table(['Job', 'Finished', 'Amount', 'Status'], billed.map((w) => [`<a href="/work/${w.id}">${esc(w.title)}</a>`, esc(w.doneAt ? fmtDate(w.doneAt.slice(0, 10)) : ''), money(w.invoiceCents!),
-      w.invoiceApproved ? chip('Approved for payment', 'good') : chip('Over the limit, with the office', 'warn')]), { numeric: [2], empty: 'No invoices yet.' })}`;
+    <h2>Invoices</h2>${vendorInvoices(c)}
+    <p class="small muted">An invoice at your agreed rates, in line with the time on the job and under the job's limit, is approved on its own. Anything else goes to the office first.</p>`;
 }
 
 function requestList(c: WebContext): string {
@@ -202,7 +203,7 @@ export function workOrderPage(c: WebContext, w: WorkOrder): string {
     ${office && h ? `<dt>Phone</dt><dd>${esc(h.phone ?? 'Not on file')}</dd><dt>Email</dt><dd>${esc(h.email ?? 'Not on file')}</dd>` : ''}
     <dt>Assigned to</dt><dd>${esc(w.assignee?.name ?? 'Nobody yet')}${w.assignee?.kind === 'vendor' ? ` (vendor${w.accepted ? '' : ', not accepted yet'})` : ''}</dd>
     ${w.window ? `<dt>Visit</dt><dd>${esc(fmtWindow(w.window))}</dd>` : ''}${w.limitCents !== undefined && (office || vendor) ? `<dt>Limit</dt><dd>${money(w.limitCents)} without approval</dd>` : ''}
-    ${w.invoiceCents !== undefined && (office || vendor) ? `<dt>Invoice</dt><dd>${money(w.invoiceCents)} ${w.invoiceApproved ? chip('Approved', 'good') : chip('Needs approval', 'warn')}</dd>` : ''}
+    ${invoiceRow(c, w, { office, vendor })}
     ${w.resolution ? `<dt>What was done</dt><dd>${esc(w.resolution)}</dd>` : ''}${w.rating ? `<dt>Rating</dt><dd>${stars(w.rating.stars)}${w.rating.comment ? ` "${esc(w.rating.comment)}"` : ''}</dd>` : ''}</dl>`));
 
   // What this person can do next
@@ -232,15 +233,23 @@ export function workOrderPage(c: WebContext, w: WorkOrder): string {
     acts.push(`<h3>Update</h3>${btns ? `<div class="btnrow">${btns}</div>` : ''}
       ${w.status !== 'waiting_parts' ? `<details style="margin-top:8px"><summary>Waiting on a part</summary>${form('wo_parts', w.id, here, `${field('What part, and when it arrives', input('note', { placeholder: 'e.g. Fan motor ordered, due Friday' }))}${button('Save', 'secondary')}`)}</details>` : ''}
       <details style="margin-top:8px"${w.status === 'in_progress' ? ' open' : ''}><summary>Finished</summary>${form('wo_finish', w.id, here, `${field('What you did', textarea('resolution', 'Shown to the resident and the office'))}
-        ${w.assignee?.kind === 'vendor' ? field('Invoice amount', input('invoice', { placeholder: 'e.g. 185.00', required: true }), `Up to ${money(w.limitCents ?? DEFAULT_LIMIT_CENTS)} is approved automatically`) : ''}
+        ${w.assignee?.kind === 'vendor' ? `<p class="small" style="margin:4px 0 6px"><strong>Your invoice.</strong> At your agreed rates and under ${money(w.limitCents ?? DEFAULT_LIMIT_CENTS)}, it's approved on its own.</p>${billFields(c, w)}` : ''}
         ${field('Time on the job, in minutes', input('minutes', { type: 'number', value: minutesOnJob(c.x, w) ? String(minutesOnJob(c.x, w)) : '', placeholder: w.estimate ? `Estimate was ${w.estimate.minutes}` : '' }), 'Filled in from the clock when you pressed Start. Fix it if it\'s off. It teaches the next estimate.')}
         <p class="small muted" style="margin:0 0 8px">In the real app you add before and after photos here.</p>${button('Mark fixed')}`)}</details>`);
   }
   if (office && w.status === 'done') {
+    const bill = invoiceFor(c.x, w.id);
     const inv = w.invoiceCents !== undefined && !w.invoiceApproved;
-    acts.push(`<h3>Wrap up</h3>${inv ? `<p class="small" style="margin-top:0">${esc(w.assignee?.name ?? '')} billed ${money(w.invoiceCents!)}, over the ${money(w.limitCents ?? DEFAULT_LIMIT_CENTS)} limit.</p>` : `<p class="small muted" style="margin-top:0">Waiting for the resident to confirm it's fixed. You can close it if they don't answer.</p>`}
-      <div class="btnrow">${inv ? form('wo_approve', w.id, here, button(`Approve ${money(w.invoiceCents!)}`)) : ''}${form('wo_close', w.id, here, button('Close it', inv ? 'secondary' : 'primary'))}</div>`);
+    const pending = bill && bill.status === 'review';
+    const quick = inv && (!bill || (pending && !billFlags(bill).some((k) => k.tone === 'bad')));
+    const say = !inv ? `<p class="small muted" style="margin-top:0">Waiting for the resident to confirm it's fixed. You can close it if they don't answer.</p>`
+      : bill && pending ? `<p class="small" style="margin-top:0">${esc(bill.vendorName)} billed ${money(bill.totalCents)}: ${esc(flagWords(bill))}. <a href="/invoices/${bill.id}">Review the invoice</a></p>`
+      : bill && bill.status === 'disputed' ? `<p class="small" style="margin-top:0">The invoice was sent back to ${esc(bill.vendorName)}. Waiting for a corrected one.</p>`
+      : `<p class="small" style="margin-top:0">${esc(w.assignee?.name ?? '')} billed ${money(w.invoiceCents!)}, over the ${money(w.limitCents ?? DEFAULT_LIMIT_CENTS)} limit.</p>`;
+    acts.push(`<h3>Wrap up</h3>${say}
+      <div class="btnrow">${quick ? form('wo_approve', w.id, here, button(`Approve ${money(w.invoiceCents!)}`)) : ''}${form('wo_close', w.id, here, button('Close it', inv ? 'secondary' : 'primary'))}</div>`);
   }
+  if (vendor && (w.status === 'done' || w.status === 'closed')) { const fix = correctForm(c, w); if (fix) acts.push(fix); }
   if (office && ['new', 'assigned', 'scheduled', 'waiting_parts'].includes(w.status)) acts.push(`<details><summary>Cancel this work order</summary>${form('wo_cancel', w.id, here, `${field('Why', input('reason', { placeholder: 'e.g. Duplicate, or the resident fixed it' }))}${button('Cancel work order', 'danger')}`)}</details>`);
   if (acts.length) panels.push(card(acts.join('<hr style="border:0;border-top:1px solid var(--hair);margin:16px 0">'), 'next'));
   else if (!office && !mine) panels.push(card(`<p class="muted" style="margin:0">The maintenance team handles this one. You can add a note for them below.</p>`));
@@ -400,12 +409,26 @@ export function workAct(c: WebContext, action: string, f: URLSearchParams, resid
     case 'wo_parts': officeOrMine(); waitForParts(x, w.id, str(f, 'note'), me); return { ok: 'Marked as waiting on a part. The resident can see why.' };
     case 'wo_finish': {
       officeOrMine();
-      const inv = w.assignee?.kind === 'vendor' ? toCents(str(f, 'invoice').replace(/[$,]/g, '')) ?? deny('Enter the invoice as a dollar amount.') : undefined;
       const mins = str(f, 'minutes').trim();
-      const r = finish(x, w.id, str(f, 'resolution'), me, inv, mins ? Number(mins) : undefined);
-      return { ok: r.invoiceCents !== undefined && !r.invoiceApproved ? 'Marked fixed. The invoice is over the limit, so the office will review it.' : 'Marked fixed. The resident will be asked to confirm.' };
+      if (w.assignee?.kind !== 'vendor') {
+        finish(x, w.id, str(f, 'resolution'), me, undefined, mins ? Number(mins) : undefined);
+        return { ok: 'Marked fixed. The resident will be asked to confirm.' };
+      }
+      // A vendor finishes with their bill: itemized lines, or just a total. It's checked against the job as soon as it's in.
+      const bill = linesFrom(f);
+      if (!bill.lines.length) deny('Enter your invoice: the lines, or just the total.');
+      const total = bill.lines.reduce((s, l) => s + l.cents, 0);
+      finish(x, w.id, str(f, 'resolution'), me, total, mins ? Number(mins) : undefined);
+      const i = submitInvoice(x, { vendorId: w.assignee.userId!, woId: w.id, number: bill.number || `${w.id.toUpperCase()}-${x.today}`, lines: bill.lines, source: mine ? 'portal' : 'office' }, me.name);
+      return { ok: `Marked fixed. ${sentMessage(i)}` };
     }
-    case 'wo_approve': officeOnly(); approveInvoice(x, w.id, me); return { ok: 'Invoice approved.' };
+    case 'wo_approve': {
+      officeOnly();
+      const bill = invoiceFor(x, w.id);
+      if (bill && bill.status === 'review') approveBill(x, bill.id, me.name, str(f, 'note'));
+      else approveInvoice(x, w.id, me);
+      return { ok: 'Invoice approved.' };
+    }
     case 'wo_close': officeOnly(); close(x, w.id, me); return { ok: 'Closed.' };
     case 'wo_cancel': officeOnly(); cancel(x, w.id, str(f, 'reason'), me); return { ok: 'Work order canceled.' };
     case 'wo_note': {
