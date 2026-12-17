@@ -49,7 +49,7 @@ export function inboxPage(c: WebContext, url: URL): { body: string; tabs: string
   };
 }
 
-const fileHref = (h: Household) => h.stage === 'resident' || h.stage === 'moving_in' ? openHref('/residents', h.id, 'overview') : openHref('/leasing', h.id, 'overview');
+const fileHref = (h: Household) => h.stage === 'moved_out' ? openHref('/moveouts', h.id, 'moveout') : h.stage === 'resident' || h.stage === 'moving_in' ? openHref('/residents', h.id, 'overview') : openHref('/leasing', h.id, 'overview');
 
 /** The renter's side of the conversation. */
 export function renterMessagesPage(c: WebContext, h: Household): string {

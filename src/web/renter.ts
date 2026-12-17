@@ -11,6 +11,9 @@ import { repairsCard } from './work.ts';
 import { unreadForRenter } from './messages.ts';
 import { currentLease, TERM_LABEL } from '../ops/renewals.ts';
 import type { RenewalTerm } from '../ops/renewals.ts';
+import { statementDue, finalDue } from '../ops/moveout.ts';
+import { MOVE_OUT } from '../ops/rules.ts';
+import { statementTable } from './moveouts.ts';
 
 export function pickerPage(c: WebContext): string {
   const hs = c.x.ops.all();
@@ -22,7 +25,8 @@ export function pickerPage(c: WebContext): string {
     ${card(`<h3>Looking for a place?</h3><p class="muted" style="margin-top:0">See open homes with the full monthly price and book a tour in a minute, day or night.</p><a class="btn primary big" href="/renter/homes">Find a home</a>`)}
     ${group('Looking and applying', hs.filter((h) => ['inquiry', 'tour_booked', 'toured', 'applied', 'approved', 'lease_sent', 'denied'].includes(h.stage)))}
     ${group('Moving in', hs.filter((h) => h.stage === 'moving_in'))}
-    ${group('Residents', hs.filter((h) => h.stage === 'resident'))}`;
+    ${group('Residents', hs.filter((h) => h.stage === 'resident'))}
+    ${group('Moved out', hs.filter((h) => h.stage === 'moved_out'))}`;
 }
 
 function tourSlots(today: string): [string, string][] {
@@ -168,10 +172,17 @@ export function renterHome(c: WebContext, h: Household): string {
       parts.push(repairsCard(c, h));
       break;
     }
+    case 'moved_out': {
+      const mo = moveOutCards(c, h, here);
+      parts.push(...mo.cards);
+      more.push(...mo.more);
+      if (b.owedCents) parts.push(nextCard('Balance due', money(b.owedCents), payBox(h, b.owedCents, here)));
+      break;
+    }
     case 'lost':
       parts.push(card('<p class="muted" style="margin:0">This search is closed. Find a home any time to start again.</p><a class="btn secondary" href="/renter/homes">Find a home</a>'));
   }
-  if (info && !['resident', 'lost'].includes(h.stage)) more.push({ id: 'home', icon: 'homes', title: 'Your home', sub: info.label, value: `${money(fullMonthlyCents(h.lease?.rentCents ?? info.rentCents))}/mo`, body: `<table class="lines"><tr><td>Home</td><td class="num">${esc(info.label)}</td></tr><tr><td>Rent</td><td class="num">${money(h.lease?.rentCents ?? info.rentCents)}</td></tr>${FEES.monthly.map((f) => `<tr><td>${esc(f.label)}</td><td class="num">${money(f.cents)}</td></tr>`).join('')}<tr class="total"><td>Every month, all in</td><td class="num">${money(fullMonthlyCents(h.lease?.rentCents ?? info.rentCents))}</td></tr></table><p class="small muted">The price you see is the price you pay. No fees show up later.</p>` });
+  if (info && !['resident', 'moved_out', 'lost'].includes(h.stage)) more.push({ id: 'home', icon: 'homes', title: 'Your home', sub: info.label, value: `${money(fullMonthlyCents(h.lease?.rentCents ?? info.rentCents))}/mo`, body: `<table class="lines"><tr><td>Home</td><td class="num">${esc(info.label)}</td></tr><tr><td>Rent</td><td class="num">${money(h.lease?.rentCents ?? info.rentCents)}</td></tr>${FEES.monthly.map((f) => `<tr><td>${esc(f.label)}</td><td class="num">${money(f.cents)}</td></tr>`).join('')}<tr class="total"><td>Every month, all in</td><td class="num">${money(fullMonthlyCents(h.lease?.rentCents ?? info.rentCents))}</td></tr></table><p class="small muted">The price you see is the price you pay. No fees show up later.</p>` });
   if (['inquiry', 'tour_booked', 'toured', 'applied', 'denied'].includes(h.stage)) more.push({ id: 'rules', icon: 'doc', title: 'How we decide', sub: 'The same written rules for everyone', body: `<ul class="small">${CRITERIA_TEXT.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` });
   more.push({ id: 'timeline', icon: 'today', title: 'Everything so far', sub: 'Your history with us, newest first', body: `<ul class="timeline">${x.ops.events(h.id).filter((e) => e.who !== 'staff').reverse().map((e) => `<li class="${e.who}"><div class="when">${esc(fmtWhen(e.at))}</div><div class="what">${esc(e.text)}</div></li>`).join('')}</ul>` });
   if (h.stage !== 'lost') {
@@ -183,6 +194,53 @@ export function renterHome(c: WebContext, h: Household): string {
 }
 
 /** The renewal, from the resident's side: compare the options, sign, or say you're moving out. */
+const DEPOSIT_TIPS = [
+  'Clean the kitchen, bathroom and floors, and empty every cabinet and closet.',
+  'Patch nothing big yourself. Tell us about damage and we\'ll fix it properly.',
+  'Take photos of every room on your last day, like you did at move-in.',
+  'Hand back every key, fob and garage remote. The 30-day clock starts then.',
+  'Normal wear and tear, like faded paint or small nail holes, is never charged.',
+];
+
+/** The move-out side of the resident's page, from notice to the deposit statement. */
+function moveOutCards(c: WebContext, h: Household, here: string): { cards: string[]; more: More[] } {
+  const m = h.moveOut;
+  const tips: More = { id: 'deposit', icon: 'pay', title: 'Getting your deposit back', sub: m?.depositCents !== undefined ? `${money(m.depositCents)} held for you` : 'How it works', body: `<ul class="small">${DEPOSIT_TIPS.map((t) => `<li>${esc(t)}</li>`).join('')}</ul><p class="small muted">We send an itemized statement, and any refund, within ${MOVE_OUT.returnDays} days of getting your keys back. Any charge comes with what it was for.</p>` };
+  if (!m) return { cards: [nextCard('Moving out', fmtDate(h.renewal?.moveOutDate ?? ''), '<p class="muted">Thanks for letting us know.</p>')], more: [tips] };
+  if (m.status === 'planned') {
+    const step = (key: string) => m.steps.find((s) => s.key === key)!;
+    const row = (key: string, body: string, doneText?: string) => {
+      const s = step(key);
+      return `<li><div class="checkrow"><span class="tick${s.doneAt ? ' on' : ''}">${s.doneAt ? '✓' : ''}</span><strong>${esc(s.label)}</strong></div>${s.doneAt ? `<div class="small muted" style="margin-left:32px">${esc(doneText ?? 'Done')}</div>` : `<div style="margin:8px 0 0 32px">${body}</div>`}</li>`;
+    };
+    const open = m.steps.filter((s) => s.key !== 'keys' && !s.doneAt).length;
+    const left = Math.round((Date.parse(m.moveOutDate) - Date.parse(c.today)) / 864e5);
+    return {
+      cards: [nextCard(`Moving out · ${fmtDate(m.moveOutDate)}`, open ? `${open} thing${open > 1 ? 's' : ''} to do before you go` : 'You\'re all set', `<p class="muted">${left > 0 ? `${left} days to go. ` : ''}Finish these and your deposit comes back faster. Changed your mind? <a href="/renter/${h.id}/messages">Message the office</a>.</p>`),
+        card(`<ul class="checklist">
+          ${row('address', form('mo_address', h.id, here, `${field('Where should we mail your deposit?', input('address', { placeholder: 'Street, city, state, ZIP', required: true }))}${button('Save address', 'secondary')}`), m.forwardingAddress)}
+          ${row('walkthrough', form('mo_walk', h.id, here, `${field('Pick a time', input('at', { type: 'datetime-local', value: `${m.moveOutDate}T10:00`, required: true }))}<p class="small muted" style="margin-top:-6px">You're welcome to walk through with us and see what we note in each room.</p>${button('Book it', 'secondary')}`), m.walkthroughAt ? fmtWhen(m.walkthroughAt) : undefined)}
+          ${row('utilities', form('mo_step', h.id, here, `<input type="hidden" name="key" value="utilities"><p class="small muted" style="margin:0 0 8px">Call your electric company and set service to end on ${esc(fmtDate(m.moveOutDate))}.</p>${button('Done', 'secondary')}`))}
+          <li><div class="checkrow"><span class="tick"></span><strong>${esc(step('keys').label)}</strong></div><div class="small muted" style="margin-left:32px">At the leasing office on your last day. The ${MOVE_OUT.returnDays}-day deposit clock starts then.</div></li>
+        </ul>`)],
+      more: [tips],
+    };
+  }
+  if (m.status === 'out') {
+    const due = m.interim ? finalDue(m)! : statementDue(m)!;
+    const cards = [nextCard('Your deposit', `Statement by ${fmtDate(due)}`, `<p class="muted">We got your keys on ${esc(fmtDate(m.keysBackAt!.slice(0, 10)))}. ${m.interim ? 'We sent what we know so far. The final accounting comes by the date above.' : `You'll get an itemized statement and any refund ${m.forwardingAddress ? `at ${esc(m.forwardingAddress)}` : 'once you send us a forwarding address'}.`}</p>
+      ${m.forwardingAddress ? '' : form('mo_address', h.id, here, `${field('Forwarding address', input('address', { placeholder: 'Street, city, state, ZIP', required: true }))}${button('Save address', 'secondary')}`)}`)];
+    if (m.interim) cards.push(card(`<h3>What we know so far</h3>${statementTable(m.interim, { renter: true })}`));
+    return { cards, more: [tips] };
+  }
+  const s = m.statement!;
+  const how = s.method === 'hold' ? `We're holding it for you. Send us a forwarding address and we'll mail it.` : s.method === 'bank' ? 'Sent by bank transfer.' : `Mailed by check to ${s.mailedTo}.`;
+  return {
+    cards: [nextCard('Your deposit statement', s.stillOwedCents ? `${money(s.stillOwedCents)} still owed` : `${money(s.refundCents)} back to you`, `<p class="muted">Sent ${esc(fmtDate(s.sentAt.slice(0, 10)))}. ${s.refundCents ? esc(how) : ''} Questions about a charge? <a href="/renter/${h.id}/messages">Message the office</a>.</p>${statementTable(s, { renter: true })}<p class="small dim" style="margin:8px 0 0">Simulated: no money moves.</p>`)],
+    more: [],
+  };
+}
+
 function renewalCard(c: WebContext, h: Household, here: string): { card?: string; more?: More } {
   const r = h.renewal;
   const cur = currentLease(c.x, h);
@@ -195,7 +253,7 @@ function renewalCard(c: WebContext, h: Household, here: string): { card?: string
     const o = r.options.find((v) => v.months === r.chosen)!;
     return { more: { id: 'renewal', icon: 'doc', title: 'Your renewal', sub: `${TERM_LABEL[o.months]} from ${fmtDate(r.newStart!)}`, value: `${money(o.rentCents)}/mo`, body: `<table class="lines"><tr><td>New dates</td><td class="num">${esc(fmtDate(r.newStart!))}${r.newEnd ? ` to ${esc(fmtDate(r.newEnd))}` : ', month to month'}</td></tr><tr><td>Rent</td><td class="num">${esc(money(o.rentCents))}</td></tr><tr class="total"><td>Every month, all in</td><td class="num">${esc(money(fullMonthlyCents(o.rentCents)))}</td></tr></table><p class="small muted">Signed by ${esc(r.signers.map((s) => s.name).join(', '))} and the manager.</p>` } };
   }
-  if (r.status === 'notice') return { card: nextCard('Moving out', fmtDate(r.moveOutDate!), `<p class="muted">Thanks for letting us know. We'll send your move-out checklist and book a walk-through with you. Changed your mind? <a href="/renter/${h.id}/messages">Message the office</a>.</p>`) };
+  if (r.status === 'notice') { const mo = moveOutCards(c, h, here); return { card: mo.cards.join(''), more: mo.more[0] }; }
   if (r.status === 'signed') {
     const o = r.options.find((v) => v.months === r.chosen)!;
     return { card: nextCard('Your renewal', 'Signed. The office countersigns next', `<p class="muted">${esc(TERM_LABEL[o.months])} at ${esc(money(o.rentCents))} from ${esc(fmtDate(addDays(r.leaseEnd, 1)))}. You'll get a copy once it's countersigned.</p>`) };
@@ -230,12 +288,12 @@ function hero(h: Household, first: string, where: string | undefined): string {
   const n = RENTER_STEPS.length;
   const i = STEP_INDEX[h.stage];
   const stopped = h.stage === 'denied' || h.stage === 'lost';
-  const done = h.stage === 'resident';
+  const done = h.stage === 'resident' || h.stage === 'moved_out';
   const pct = done ? 100 : Math.round(((i + 0.5) / n) * 100);
-  const eyebrow = done ? 'Welcome home' : stopped ? 'Your search' : i >= 4 ? 'Almost home' : 'Your move';
+  const eyebrow = h.stage === 'moved_out' ? 'Thanks for living with us' : done ? 'Welcome home' : stopped ? 'Your search' : i >= 4 ? 'Almost home' : 'Your move';
   return `<section class="hero${stopped ? ' stopped' : ''}"><div class="eyebrow">${esc(eyebrow)}</div><h1>Hi ${esc(first)}</h1><div class="where">${esc(where?.replace(', unit', ', Unit') ?? 'Looking for a home')}</div>
     <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${done ? n : i}"><span style="width:${pct}%"></span></div>
-    <div class="barlabel"><span><strong>${esc(done ? 'Living here' : stopped ? (h.stage === 'denied' ? 'Not approved' : 'Search closed') : RENTER_STEPS[i])}</strong>${done || stopped ? '' : ` · next: ${esc(RENTER_STEPS[i + 1] ?? 'Pay rent')}`}</span><span>${done ? 'All set' : `Step ${i + 1} of ${n}`}</span></div></section>`;
+    <div class="barlabel"><span><strong>${esc(h.stage === 'moved_out' ? 'Moved out' : done ? (h.moveOut ? 'Moving out' : 'Living here') : stopped ? (h.stage === 'denied' ? 'Not approved' : 'Search closed') : RENTER_STEPS[i])}</strong>${done || stopped ? '' : ` · next: ${esc(RENTER_STEPS[i + 1] ?? 'Pay rent')}`}</span><span>${done ? 'All set' : `Step ${i + 1} of ${n}`}</span></div></section>`;
 }
 
 function leaseSheet(h: Household, label: string): More {

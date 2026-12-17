@@ -145,7 +145,7 @@ export function renewalPanel(c: WebContext, h: Household, here: string, pop: (id
     const left = daysTo(c.today, r.moveOutDate!);
     out.push(card(`<div class="eyebrow">Moving out</div><h3>${esc(fmtDate(r.moveOutDate!))} <span class="small muted">${left >= 0 ? `in ${left} days` : 'passed'}</span></h3>
       <p class="small muted" style="margin-top:0">Notice given ${esc(fmtWhen(r.noticeAt!))}${r.noticeBy ? ` by ${esc(r.noticeBy)}` : ''}${r.reason ? `. Reason: ${esc(r.reason)}` : ''}.</p>
-      <p class="note">Next: list the home and book the move-out inspection. The move-out checklist and deposit return come in the next round.</p>
+      <p class="note">The move-out checklist, walk-through and deposit statement are on the <a href="${esc(here.replace(/ptab=renewal/, 'ptab=moveout'))}">Move-out tab</a>.</p>
       <div class="btnrow">${can(c, 'lease.send') ? form('withdraw_renewal', h.id, here, busy('They changed their mind', 'ghost')) : ''}</div>`));
   }
   return out.join('');

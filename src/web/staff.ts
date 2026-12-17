@@ -41,7 +41,7 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
   const money_ = can(c, 'money.view');
   const todos = hs.map((h) => nextStep(x, h)).filter((t): t is Todo => !!t).sort((a, b) => ORDER[a.urgency] - ORDER[b.urgency]);
   // A decision or countersignature only shows as "yours" to someone who can do it.
-  const mineOk = (t: Todo) => (!/^Decide on/.test(t.title) || can(c, 'screening.decide')) && (!/^Countersign/.test(t.title) || can(c, 'lease.countersign')) && (!/^Offer .* a renewal/.test(t.title) || can(c, 'lease.send'));
+  const mineOk = (t: Todo) => (!/^Decide on/.test(t.title) || can(c, 'screening.decide')) && (!/^Countersign/.test(t.title) || can(c, 'lease.countersign')) && (!/^Offer .* a renewal/.test(t.title) || can(c, 'lease.send')) && (!/deposit (statement|accounting)$/.test(t.title) || can(c, 'deposits.return')) && (!/^Get the keys back/.test(t.title) || can(c, 'keys'));
   const mine = todos.filter((t) => t.who === 'staff' && mineOk(t));
   const theirs = todos.filter((t) => t.who === 'renter' || (t.who === 'staff' && !mineOk(t)));
   const owed = money_ ? households(c).filter((h) => h.stage === 'resident').map((h) => ({ h, b: balance(x, h) })).filter((r) => r.b.owedCents > 0) : [];

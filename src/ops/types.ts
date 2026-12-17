@@ -1,4 +1,5 @@
 import type { Renewal } from './renewals.ts';
+import type { MoveOut } from './moveout.ts';
 // The renter journey, from first inquiry to paying rent, kept per household.
 // A household is everyone moving in together. Synced residents from an operator's
 // system get a household too, so new and existing renters use the same portal.
@@ -12,6 +13,7 @@ export type Stage =
   | 'lease_sent'   // out for signatures
   | 'moving_in'    // everyone signed; move-in checklist open
   | 'resident'     // keys handed over, or an existing resident from a connected system
+  | 'moved_out'    // keys are back; the deposit statement may still be open
   | 'denied'
   | 'lost';
 
@@ -97,6 +99,8 @@ export interface Household {
   lostReason?: string;
   /** The lease renewal or move-out notice, once one is in motion. */
   renewal?: Renewal;
+  /** Move-out and the deposit return, from notice to the final statement. */
+  moveOut?: MoveOut;
 }
 
 export interface Charge { id: number; householdId: string; date: string; amountCents: number; description: string; kind: 'rent' | 'deposit' | 'fee' | 'credit' }

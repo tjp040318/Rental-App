@@ -61,6 +61,11 @@ any page to search people, homes and repair jobs. Escape closes whatever is open
   send it, remind, withdraw, record a notice, or countersign. The resident sees each
   choice at its full monthly price, picks one and signs; everyone on the lease signs the
   same term. The countersigned renewal is queued back to the system that owns the lease.
+- **Move-outs:** everyone leaving, sorted into Moving out, To inspect, Deposit statement
+  due and Closed. Open anyone for the checklist, the room-by-room inspection next to the
+  move-in report, and the deposit statement: suggested charges (prorated for age, never
+  for normal wear), the 30-day North Carolina deadline counted from the keys, and Send.
+  The resident sees their steps and the itemized statement.
 - **Repair time estimates:** every repair request gets an estimate of time on site, with
   a range and how sure it is. It starts from rules by kind of job and moves toward your
   own job times as techs record them when they finish. With an AI key set, the AI reads
@@ -173,7 +178,10 @@ in `capabilities.write`. Register it in `src/registry.ts` and add tests against 
   request's words only for now.
 - Renewal terms (the 120-day window, the 4% cap, the short-term premiums) are a starting
   point, not advice. Rent increase notice rules vary by place and lease; check them with
-  a lawyer. Move-out inspections and deposit returns come next.
+  a lawyer.
+- Move-out follows North Carolina's deposit statutes (G.S. 42-50 to 42-55) as we read
+  them, and the damage price guide is sample numbers. Both need a lawyer's review. Refunds
+  are simulated, and inspection photos aren't uploaded yet.
 - The morning brief is written by rules, not an AI model. A real AI summary needs a
   pay-per-use API key (a Claude subscription can't power a hosted app).
 - Owner terms are sample terms. Where a connected system sends no payments, collections

@@ -6,6 +6,7 @@ import { WorkflowError, unitInfo, money, fmtDate, systemName } from './leasing.t
 import type { Household } from './types.ts';
 import type { Lease, Resident } from '../model.ts';
 import { RENEWAL, addDays, addMonths } from './rules.ts';
+import { startMoveOut, cancelMoveOut, moveOutTodo } from './moveout.ts';
 
 export type RenewalTerm = 12 | 6 | 0;
 export interface RenewalOption { months: RenewalTerm; rentCents: number }
@@ -157,6 +158,7 @@ export function giveNotice(x: Ops, id: string, moveOutDate: string, reason: stri
   if (moveOutDate > addDays(end, 60)) fail('That\'s more than two months after the lease ends. Pick an earlier day or talk to the office.');
   const base: Renewal = h.renewal && h.renewal.status !== 'renewed' ? h.renewal : { status: 'notice', leaseEnd: end, currentRentCents: cur?.rentCents ?? 0, marketRentCents: unitInfo(x, h.unitId)?.rentCents ?? 0, options: [], signers: (cur?.people ?? [h.name]).map((name) => ({ name })) };
   h.renewal = { ...base, status: 'notice', moveOutDate, reason: reason.trim().slice(0, 200) || undefined, noticeAt: x.now(), noticeBy: by };
+  startMoveOut(x, h, moveOutDate);
   const short = daysBetween(x.today, moveOutDate) < RENEWAL.noticeDays;
   return put(x, h, who, `${who === 'renter' ? `${by} gave notice` : `${by} recorded ${h.name}'s notice`}: moving out ${fmtDate(moveOutDate)}${h.renewal.reason ? ` (${h.renewal.reason})` : ''}${short ? `. Less than ${RENEWAL.noticeDays} days away; the lease decides what that means` : ''}`);
 }
@@ -166,7 +168,9 @@ export function withdrawRenewal(x: Ops, id: string, by: string): Household {
   const h = load(x, id);
   const r = h.renewal;
   if (r?.status !== 'offered' && r?.status !== 'notice') fail('There\'s nothing to withdraw.');
+  if (r.status === 'notice' && h.moveOut && h.moveOut.status !== 'planned') fail('The keys are already back, so the move-out can\'t be undone here.');
   const was = r.status;
+  if (was === 'notice') cancelMoveOut(h);
   h.renewal = { ...r, status: 'withdrawn' };
   return put(x, h, 'staff', was === 'notice' ? `${by} withdrew the move-out notice` : `${by} withdrew the renewal offer`);
 }
@@ -182,7 +186,7 @@ export function renewalTodo(x: Ops, h: Household): Todo | undefined {
     return { householdId: h.id, title: `Waiting on ${waiting.join(', ')} to answer the renewal`, detail: `Offered ${fmtDate(r.sentAt!.slice(0, 10))}${r.viewedAt ? `, opened ${fmtDate(r.viewedAt.slice(0, 10))}` : ', not opened yet'}. ${late ? 'Answer was due' : 'Answer by'} ${fmtDate(r.respondBy!)}`, urgency: late || (r.respondBy && r.respondBy <= addDays(x.today, 3)) ? 'today' : 'soon', href, who: 'renter' };
   }
   if (r?.status === 'signed') return { householdId: h.id, title: `Countersign ${h.name}'s renewal`, detail: `Everyone signed for ${TERM_LABEL[r.chosen!].toLowerCase()}. Lease ends ${fmtDate(r.leaseEnd)}`, urgency: 'now', href, who: 'staff' };
-  if (r?.status === 'notice') return { householdId: h.id, title: `${h.name} moves out ${fmtDate(r.moveOutDate!)}`, detail: `Gave notice ${fmtDate(r.noticeAt!.slice(0, 10))}. List the home and plan the move-out inspection`, urgency: daysBetween(x.today, r.moveOutDate!) <= 14 ? 'today' : 'soon', href, who: 'staff' };
+  if (r?.status === 'notice') return moveOutTodo(x, h) ?? { householdId: h.id, title: `${h.name} moves out ${fmtDate(r.moveOutDate!)}`, detail: `Gave notice ${fmtDate(r.noticeAt!.slice(0, 10))}`, urgency: daysBetween(x.today, r.moveOutDate!) <= 14 ? 'today' : 'soon', href, who: 'staff' };
   if (r?.status === 'renewed') return undefined;
   const cur = currentLease(x, h);
   if (!cur?.end) return undefined;

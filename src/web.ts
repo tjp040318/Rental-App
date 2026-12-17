@@ -34,12 +34,15 @@ import type { RenewalOption, RenewalTerm } from './ops/renewals.ts';
 import { overview, rentRollPage, delinquencyPage, expiringPage, checksPage, connectionsPage, sendBackCsv, systemsIn, sysName } from './web/reports.ts';
 import {
   WorkflowError, createInquiry, reply, bookTour, markTour, submitApplication, decide, sendLease, sign, remind, countersign,
-  completeItem, handOverKeys, markLost, pay, setAutopay, nextStep, makeOps, fmtDate, recordPayment, postAdjustment,
+  completeItem, handOverKeys, markLost, pay, setAutopay, nextStep, makeOps, fmtDate, fmtWhen, recordPayment, postAdjustment,
 } from './ops/leasing.ts';
 import { sendMessage, TEMPLATES, personalize, seedMessages } from './ops/messages.ts';
 import type { ApplicationInput } from './ops/leasing.ts';
 import { seedWorkflows } from './ops/seed.ts';
 import { seedWork } from './ops/maintenance.ts';
+import { seedMoveOuts, saveForwardingAddress, bookWalkthrough, markMoveOutStep, recordInspection, keysBack, setDeposit, addDeduction, keepDeduction, removeDeduction, sendStatement, ROOMS } from './ops/moveout.ts';
+import { moveOutsPage, moveOutCount } from './web/moveouts.ts';
+import type { DeductionKind } from './ops/rules.ts';
 import { toCents } from './model.ts';
 import { aiFromEnv, noAi } from './ai/provider.ts';
 import type { AiProvider } from './ai/provider.ts';
@@ -55,7 +58,7 @@ function nav(c: WebContext): NavGroup[] {
   const under = (...ps: string[]) => (path: string) => ps.some((p) => path === p || path.startsWith(p + '/'));
   if (r.portal === 'maintenance') return [{ items: [{ href: '/work', label: workTitle(c), icon: 'work', match: under('/work'), count: r.id === 'maintenance_supervisor' ? workAlerts(c).length : undefined }] }];
   const all = households(c);
-  const open = all.filter((h) => !['resident', 'denied', 'lost'].includes(h.stage)).length;
+  const open = all.filter((h) => !['resident', 'moved_out', 'denied', 'lost'].includes(h.stage)).length;
   const leasing = can(c, 'leasing.view');
   const needs = leasing ? all.map((h) => nextStep(c.x, h)).filter((t) => t && t.who === 'staff' && t.urgency !== 'soon').length : 0;
   const setupHref = can(c, 'setup.connections') ? '/connections' : can(c, 'users.manage') ? '/users' : '';
@@ -64,6 +67,7 @@ function nav(c: WebContext): NavGroup[] {
     leasing ? { href: '/leasing', label: 'Leasing', icon: 'leasing', count: open, match: under('/leasing') } : undefined,
     can(c, 'residents.view') ? { href: '/residents', label: 'Residents', icon: 'residents', match: under('/residents', '/rent') } : undefined,
     leasing ? { href: '/renewals', label: 'Renewals', icon: 'doc', count: renewalCount(c) } : undefined,
+    leasing || can(c, 'deposits.return') ? { href: '/moveouts', label: 'Move-outs', icon: 'homes', count: moveOutCount(c) } : undefined,
     leasing ? { href: '/homes', label: 'Homes', icon: 'homes' } : undefined,
     can(c, 'maintenance.all') || can(c, 'maintenance.request') ? { href: '/work', label: 'Maintenance', icon: 'work', match: under('/work'), count: workAlerts(c).length } : undefined,
     can(c, 'messages') ? { href: '/messages', label: 'Messages', icon: 'messages', count: unreadCount(c) } : undefined,
@@ -71,7 +75,7 @@ function nav(c: WebContext): NavGroup[] {
     can(c, 'reports.view') ? { href: '/reports', label: 'Reports', icon: 'reports', match: under('/reports', '/rent-roll', '/delinquency', '/expiring', '/checks') } : undefined,
     setupHref ? { href: setupHref, label: 'Setup', icon: 'setup', match: under('/connections', '/users') } : undefined,
   ].filter((i): i is NonNullable<typeof i> => !!i);
-  return [{ items }, { title: 'Coming next', items: [], soon: ['Move-out', 'Deposit returns'] }];
+  return [{ items }, { title: 'Coming next', items: [], soon: ['Unit turns', 'Vendor invoices'] }];
 }
 
 /** The tabs across the top of a section, for pages that belong together. Hidden when a role sees only one. */
@@ -112,6 +116,7 @@ const PAGE_PERM: [RegExp, Perm[]][] = [
   [/^\/search$/, ['leasing.view', 'money.view', 'reports.view', 'residents.view']],
   [/^\/residents$/, ['residents.view']],
   [/^\/renewals$/, ['leasing.view']],
+  [/^\/moveouts$/, ['leasing.view', 'deposits.return']],
   [/^\/(reports|rent-roll|delinquency|expiring|checks)$/, ['reports.view']],
   [/^\/(connections|send-back\.csv)$/, ['setup.connections']],
   [/^\/users$/, ['users.manage']],
@@ -207,6 +212,10 @@ export function render(c: WebContext, rawUrl: string): Out {
   if (path === '/renewals') {
     const p = renewalsPage(c, url);
     return staff('Renewals', p.body, 'Leases coming up, offers out, and who is staying. Click anyone to open their renewal.', undefined, { panel: p.panel });
+  }
+  if (path === '/moveouts') {
+    const p = moveOutsPage(c, url);
+    return staff('Move-outs', p.body, 'Who is leaving, the walk-through, and the deposit statement inside the NC deadline. Click anyone to open their move-out.', undefined, { panel: p.panel });
   }
   if (REPORTS[path]) {
     const raw = url.searchParams.get('system') ?? 'all';
@@ -391,6 +400,29 @@ export function act(c: WebContext, action: string, f: URLSearchParams): { ok: st
       giveNotice(x, id, str(f, 'moveOut'), str(f, 'reason'), renter ? 'renter' : 'staff', renter ? (h0?.name ?? 'Resident') : staffName(c));
       return { ok: renter ? 'Got it. We\'ll send your move-out steps (simulated).' : 'Notice recorded.' };
     }
+    case 'mo_address': saveForwardingAddress(x, id, str(f, 'address'), fromRenter(f) === 'renter' ? 'renter' : 'staff'); return { ok: 'Forwarding address saved.' };
+    case 'mo_walk': {
+      const h = bookWalkthrough(x, id, str(f, 'at'), fromRenter(f) === 'renter' ? 'renter' : 'staff');
+      return { ok: `Walk-through booked for ${fmtWhen(h.moveOut!.walkthroughAt!)}.` };
+    }
+    case 'mo_step': markMoveOutStep(x, id, str(f, 'key'), fromRenter(f) === 'renter' ? 'renter' : 'staff'); return { ok: 'Done.' };
+    case 'mo_inspect': {
+      const notes: Record<string, string> = {};
+      for (const r of ROOMS) notes[r] = str(f, `room_${r}`);
+      const h = recordInspection(x, id, notes, staffName(c));
+      const n = h.moveOut!.deductions.filter((d) => d.suggested).length;
+      return { ok: n ? `Inspection saved. ${n} suggested charge${n > 1 ? 's' : ''} to check.` : 'Inspection saved. No damage found.' };
+    }
+    case 'mo_keys': { const h = keysBack(x, id, staffName(c)); return { ok: `Keys are back. The deposit statement for ${h.name} is due in 30 days.` }; }
+    case 'mo_deposit': setDeposit(x, id, dollars(f, 'amount', 'the deposit held'), staffName(c)); return { ok: 'Deposit saved.' };
+    case 'mo_add': addDeduction(x, id, str(f, 'kind') as DeductionKind, dollars(f, 'amount', 'the amount'), str(f, 'description'), str(f, 'room') || undefined, staffName(c)); return { ok: 'Charge added.' };
+    case 'mo_keep': keepDeduction(x, id, Number(str(f, 'line')), staffName(c)); return { ok: 'Kept.' };
+    case 'mo_remove': removeDeduction(x, id, Number(str(f, 'line')), staffName(c)); return { ok: 'Removed.' };
+    case 'mo_send': {
+      const kind = str(f, 'kind') === 'interim' ? 'interim' : 'final';
+      const h = sendStatement(x, id, kind, staffName(c), str(f, 'method') === 'bank' ? 'bank' : 'check');
+      return { ok: kind === 'interim' ? 'Interim accounting sent (simulated).' : `Deposit statement sent to ${h.name} (simulated). It's queued back to their system.` };
+    }
     case 'autopay': {
       const on = f.get('on') === 'yes';
       setAutopay(x, id, on, str(f, 'method') === 'card' ? 'card' : 'bank');
@@ -412,7 +444,7 @@ const safeBack = (v: string | null) => {
 const withMsg = (to: string, key: 'ok' | 'err', msg: string) => `${to}${to.includes('?') ? '&' : '?'}${key}=${encodeURIComponent(msg)}`;
 
 /** Handles a posted form: run the step, then send the browser back with a short message. */
-const RESIDENT_ACTIONS = new Set(['book_new', 'apply', 'sign', 'pay', 'autopay', 'book_tour', 'item', 'message', 'renew', 'give_notice']);
+const RESIDENT_ACTIONS = new Set(['book_new', 'apply', 'sign', 'pay', 'autopay', 'book_tour', 'item', 'message', 'renew', 'give_notice', 'mo_address', 'mo_walk', 'mo_step']);
 /** Repair steps a signed-in resident can take on their own requests. The repair code checks the request is theirs. */
 const RESIDENT_WORK = new Set(['wo_report', 'wo_confirm', 'wo_reopen', 'wo_note', 'wo_cancel']);
 
@@ -634,6 +666,7 @@ export async function loadWebDemo(opts: { ai?: AiProvider } = {}): Promise<WebCo
   seedMessages(x);
   seedOwners(x);
   seedRenewals(x);
+  seedMoveOuts(x);
   // Set after seeding, so the sample requests never call (or bill) the AI service.
   x.ai = opts.ai ?? noAi();
   return { store: demo.store, today: demo.today, connections: demo.connections, x, close: demo.close };

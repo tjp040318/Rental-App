@@ -7,6 +7,7 @@ import { esc, card, chip, stat, table, tabs, overlay, avatar, APP_NAME, form, fi
 import { balance, unitInfo, money, fmtDate, fmtWhen, METHOD_LABEL } from '../ops/leasing.ts';
 import { rentRoll, delinquency, dataChecks } from '../product/reports.ts';
 import { openHref } from './panel.ts';
+import { statementDraft, statementDue, finalDue, daysBetween } from '../ops/moveout.ts';
 import { work } from '../ops/maintenance.ts';
 import type { Property, Unit, Lease, LedgerEntry } from '../model.ts';
 
@@ -187,7 +188,11 @@ export function accountingPage(c: WebContext, url: URL): { body: string; tabs: s
       }).join('');
   } else if (tab === 'deposits') {
     const total = deposits.reduce((s, h) => s + (h.lease?.depositCents ?? 0), 0);
-    body = `<div class="stats">${stat('Deposits on leases started here', money(total), `${deposits.length} leases`)}</div>
+    const leaving = hs.filter((h) => h.moveOut?.status === 'out');
+    const returned = hs.filter((h) => h.moveOut?.statement);
+    const toReturn = leaving.map((h) => ({ h, d: statementDraft(x, h), due: (h.moveOut!.interim ? finalDue(h.moveOut!) : statementDue(h.moveOut!))! }));
+    body = `<div class="stats">${stat('Deposits on leases started here', money(total), `${deposits.length} leases`)}${stat('Statements due', String(leaving.length), leaving.length ? `next by ${fmtDate(toReturn.map((r) => r.due).sort()[0])}` : 'none waiting', '/moveouts?tab=statement')}${stat('Returned', money(returned.reduce((s, h) => s + h.moveOut!.statement!.refundCents, 0)), `${returned.length} statement${returned.length === 1 ? '' : 's'} sent`, '/moveouts?tab=done')}</div>
+      ${toReturn.length ? `<h3>Deposits to settle</h3>${table(['Household', 'Held', 'Deductions so far', 'Due'], toReturn.map(({ h, d, due }) => [`<a href="${openHref('/moveouts', h.id, 'moveout')}">${esc(h.name)}</a>`, d.depositCents === undefined ? chip('Not on file', 'warn') : esc(money(d.depositCents)), esc(money(d.deductedCents)), `${esc(fmtDate(due))} ${chip(`${daysBetween(c.today, due)} days`, daysBetween(c.today, due) <= 7 ? 'warn' : 'gray')}`]), { numeric: [1, 2] })}<h3 style="margin-top:18px">Held on current leases</h3>` : ''}
       <p class="muted">Deposits on leases signed in ${APP_NAME}. Deposits on older leases live in the system that owns them and show here once that system's deposit report is connected.</p>` +
       table(['Household', 'Home', 'Move-in', 'Deposit', 'NC limit'], deposits.map((h) => [`<a href="${openHref('/residents', h.id)}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), esc(fmtDate(h.lease!.startDate)), esc(money(h.lease!.depositCents)), esc(money(h.lease!.depositCapCents))]), { numeric: [3, 4], empty: 'No leases started here yet.' });
   } else if (tab === 'owners') {

@@ -181,3 +181,53 @@ export const RENEWAL = {
   /** Notice the sample lease asks for before moving out. The lease decides; check yours. */
   noticeDays: 30,
 } as const;
+
+/**
+ * Move-out and the security deposit. North Carolina rules (check with an NC attorney
+ * before real use): within 30 days after the tenancy ends and the keys are back, mail or
+ * deliver the deposit with an itemized list of any deductions. If the damage can't be
+ * priced in 30 days, send an interim accounting in that time and the final one within
+ * 60 days (G.S. 42-52). Deductions only for the reasons in G.S. 42-51, never for normal
+ * wear and tear, and never more than the actual damage. If the renter's address is
+ * unknown, apply the deposit after 30 days and hold the rest for them for at least six
+ * months. Willfully missing these rules can cost the right to keep any of it and the
+ * renter's lawyer fees (G.S. 42-55).
+ */
+export const MOVE_OUT = {
+  returnDays: 30,
+  finalDays: 60,
+  holdUnclaimedMonths: 6,
+} as const;
+
+/** The only reasons NC lets a landlord keep deposit money (G.S. 42-51). */
+export const DEDUCTION_KINDS = {
+  rent: { label: 'Unpaid rent or utilities', law: 'G.S. 42-51(a)(1)' },
+  damage: { label: 'Damage beyond normal wear and tear', law: 'G.S. 42-51(a)(2)' },
+  lease_break: { label: 'Lease not finished', law: 'G.S. 42-51(a)(3)' },
+  lien: { label: 'Unpaid bill that became a lien on the property', law: 'G.S. 42-51(a)(4)' },
+  rerent: { label: 'Cost to re-rent after the lease was broken', law: 'G.S. 42-51(a)(5)' },
+  storage: { label: 'Moving and storing belongings after an eviction', law: 'G.S. 42-51(a)(6)' },
+  court: { label: 'Court costs', law: 'G.S. 42-51(a)(7)' },
+  fee: { label: 'A fee the lease allows under G.S. 42-46', law: 'G.S. 42-51(a)(8)' },
+} as const;
+export type DeductionKind = keyof typeof DEDUCTION_KINDS;
+
+/**
+ * A starting price list for common damage, with how long each thing normally lasts.
+ * Charges for things that wear out are prorated: a renter who lived somewhere 2 years
+ * pays only for the carpet life they cut short, not for new carpet. Edit to your costs.
+ */
+export const DAMAGE_GUIDE: { key: string; label: string; cents: number; lifeYears: number; words: RegExp }[] = [
+  { key: 'drywall', label: 'Patch and paint holes in a wall', cents: 12500, lifeYears: 0, words: /\b(hole|holes|drywall|dent|gouge)\b/ },
+  { key: 'carpet', label: 'Replace carpet in one room', cents: 65000, lifeYears: 7, words: /\b(carpet)\b.*\b(stain|burn|tear|torn|ruined|pet|urine|bleach)\b|\b(stain|burn|tear|torn|pet|urine|bleach)\b.*\bcarpet\b/ },
+  { key: 'paint', label: 'Repaint one room', cents: 30000, lifeYears: 3, words: /\b(crayon|marker|ink|smoke|nicotine|unapproved paint|painted .* (dark|black|red))\b/ },
+  { key: 'blinds', label: 'Replace a set of blinds', cents: 4500, lifeYears: 5, words: /\b(blind|blinds)\b.*\b(broken|bent|missing|torn)\b|\b(broken|bent|missing)\b.*\bblinds?\b/ },
+  { key: 'appliance', label: 'Repair a damaged appliance', cents: 18000, lifeYears: 0, words: /\b(oven|stove|fridge|refrigerator|dishwasher|microwave|washer|dryer)\b.*\b(broken|cracked|burn|dent)\b/ },
+  { key: 'door', label: 'Repair or replace a damaged door', cents: 22000, lifeYears: 0, words: /\bdoor\b.*\b(broken|cracked|hole|kicked|off)\b|\b(broken|cracked|kicked)\b.*\bdoor\b/ },
+  { key: 'clean', label: 'Clean what was left very dirty or full of trash', cents: 20000, lifeYears: 0, words: /\b(trash|garbage|left behind|grease build|filthy|very dirty|mold from)\b/ },
+  { key: 'keys', label: 'Rekey after keys or fobs not returned', cents: 9500, lifeYears: 0, words: /\b(keys?|fobs?)\b.*\b(not returned|missing|lost|kept)\b/ },
+  { key: 'alarm', label: 'Replace a missing or broken smoke alarm', cents: 4000, lifeYears: 0, words: /\b(smoke|carbon monoxide|co) (alarm|detector)\b.*\b(missing|removed|broken)\b/ },
+];
+
+/** Phrases that describe normal wear and tear, which can't be charged in NC. */
+export const WEAR_WORDS = /\b(small nail holes( from pictures)?|nail holes from pictures|normal wear|normal|minor|faded|fading|light scuffs?|small scuffs?|worn|wear and tear|looks fine|looks good|fine|ok|okay|clean|good shape|no damage)\b/;

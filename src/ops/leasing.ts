@@ -15,6 +15,7 @@ export interface Ops { store: Store; ops: OpsStore; today: string; now: () => st
 
 import type { AiProvider } from '../ai/provider.ts';
 import { renewalTodo } from './renewals.ts';
+import { moveOutTodo } from './moveout.ts';
 
 export function makeOps(store: Store, today: string): Ops {
   return {
@@ -74,7 +75,7 @@ export function availability(x: Ops): Availability[] {
     out.push({
       unitId: unit.id, label: info.label, property: info.property.name, beds: unit.beds, baths: unit.baths, sqft: unit.sqft,
       rentCents: info.rentCents, monthlyTotalCents: fullMonthlyCents(info.rentCents), availableFrom: from, heldBy: holder?.name,
-      interested: households.filter((h) => h.unitId === unit.id && !['denied', 'lost', 'resident'].includes(h.stage)).length,
+      interested: households.filter((h) => h.unitId === unit.id && !['denied', 'lost', 'resident', 'moved_out'].includes(h.stage)).length,
     });
   }
   return out.sort((a, b) => a.availableFrom.localeCompare(b.availableFrom) || a.label.localeCompare(b.label));
@@ -473,6 +474,7 @@ export function nextStep(x: Ops, h: Household): Todo | undefined {
         : { householdId: h.id, title: `Hand ${h.name} the keys`, detail: 'Every move-in step is done', urgency: 'now', href, who: 'staff' };
     }
     case 'resident': return renewalTodo(x, h);
+    case 'moved_out': return moveOutTodo(x, h);
     default: return undefined;
   }
 }

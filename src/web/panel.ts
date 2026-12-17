@@ -17,12 +17,14 @@ import { messages, TEMPLATES, CHANNEL_LABEL, preferredChannel } from '../ops/mes
 import type { Message, Channel } from '../ops/messages.ts';
 import { renewalPanel } from './renewals.ts';
 import { renewalTodo } from '../ops/renewals.ts';
+import { moveOutPanel } from './moveouts.ts';
+import { moveOutTodo } from '../ops/moveout.ts';
 
-export const STEP_INDEX: Record<Stage, number> = { inquiry: 0, tour_booked: 0, toured: 1, applied: 2, approved: 3, lease_sent: 3, moving_in: 4, resident: 5, denied: 2, lost: 0 };
+export const STEP_INDEX: Record<Stage, number> = { inquiry: 0, tour_booked: 0, toured: 1, applied: 2, approved: 3, lease_sent: 3, moving_in: 4, resident: 5, moved_out: 5, denied: 2, lost: 0 };
 
 export const STAGE_CHIP: Record<Stage, [string, 'teal' | 'good' | 'warn' | 'bad' | 'gray' | 'indigo']> = {
   inquiry: ['New lead', 'teal'], tour_booked: ['Tour booked', 'teal'], toured: ['Toured', 'teal'], applied: ['Applied', 'indigo'], approved: ['Approved', 'good'],
-  lease_sent: ['Lease out', 'indigo'], moving_in: ['Moving in', 'good'], resident: ['Resident', 'good'], denied: ['Denied', 'bad'], lost: ['Closed', 'gray'],
+  lease_sent: ['Lease out', 'indigo'], moving_in: ['Moving in', 'good'], resident: ['Resident', 'good'], moved_out: ['Moved out', 'gray'], denied: ['Denied', 'bad'], lost: ['Closed', 'gray'],
 };
 
 /**
@@ -38,9 +40,9 @@ export function track(h: Household): string {
   const i = STEP_INDEX[h.stage];
   const n = RENTER_STEPS.length;
   const stopped = h.stage === 'denied' || h.stage === 'lost';
-  const label = h.stage === 'resident' ? 'Living here, paying rent' : stopped ? (h.stage === 'denied' ? 'Application denied' : 'Lead closed') : RENTER_STEPS[i];
-  return `<div class="track${stopped ? ' stopped' : ''}">${RENTER_STEPS.map((_, k) => `<span class="${k < i || h.stage === 'resident' ? 'done' : k === i ? 'now' : ''}"></span>`).join('')}</div>
-    <div class="tracklabel"><span>${esc(label)}</span><span>${h.stage === 'resident' ? 'Every step done' : `Step ${i + 1} of ${n}`}</span></div>`;
+  const label = h.stage === 'moved_out' ? 'Moved out' : h.stage === 'resident' ? (h.moveOut ? 'Moving out' : 'Living here, paying rent') : stopped ? (h.stage === 'denied' ? 'Application denied' : 'Lead closed') : RENTER_STEPS[i];
+  return `<div class="track${stopped ? ' stopped' : ''}">${RENTER_STEPS.map((_, k) => `<span class="${k < i || h.stage === 'resident' || h.stage === 'moved_out' ? 'done' : k === i ? 'now' : ''}"></span>`).join('')}</div>
+    <div class="tracklabel"><span>${esc(label)}</span><span>${h.stage === 'resident' || h.stage === 'moved_out' ? 'Every step done' : `Step ${i + 1} of ${n}`}</span></div>`;
 }
 
 // ── One history per person ─────────────────────────────────────────────────
@@ -129,7 +131,7 @@ export function householdDrawer(c: WebContext, h: Household, base: string, ptab:
   const { x } = c;
   const info = unitInfo(x, h.unitId);
   const t = nextStep(x, h);
-  const showMoney = can(c, 'money.view') && (h.stage === 'resident' || h.stage === 'moving_in');
+  const showMoney = can(c, 'money.view') && ['resident', 'moving_in', 'moved_out'].includes(h.stage);
   const thread = messages(x).thread(h.id);
   const unread = thread.filter((m) => m.from === 'renter' && !m.readAt).length;
   const list: { key: string; label: string; show: boolean; count?: number }[] = [
@@ -137,6 +139,7 @@ export function householdDrawer(c: WebContext, h: Household, base: string, ptab:
     { key: 'application', label: 'Application', show: !!h.application },
     { key: 'lease', label: 'Lease', show: !!h.lease },
     { key: 'renewal', label: 'Renewal', show: h.stage === 'resident' && can(c, 'leasing.view') },
+    { key: 'moveout', label: 'Move-out', show: !!h.moveOut && (can(c, 'leasing.view') || can(c, 'deposits.return')) },
     { key: 'money', label: 'Money', show: showMoney },
     { key: 'messages', label: 'Messages', show: can(c, 'messages'), count: unread || undefined },
     { key: 'history', label: 'History', show: true },
@@ -179,6 +182,8 @@ export function householdDrawer(c: WebContext, h: Household, base: string, ptab:
       + card(`<h3>Documents (${l.packet.length})</h3><ul class="checklist">${l.packet.map((d) => `<li><strong>${esc(d.title)}</strong><div class="small muted">${esc(d.why)}</div></li>`).join('')}</ul>`);
   } else if (active === 'renewal') {
     body = renewalPanel(c, h, here, pop);
+  } else if (active === 'moveout' && h.moveOut) {
+    body = moveOutPanel(c, h, here, pop);
   } else if (active === 'money') {
     const b = balance(x, h);
     const pays = x.ops.payments(h.id);
@@ -255,9 +260,11 @@ function actions(c: WebContext, h: Household, here: string, base: string, pop: (
     if (!waiting.length && can(c, 'lease.countersign')) out.push(form('countersign', h.id, here, busy('Countersign and open move-in')));
   }
   if (h.stage === 'moving_in' && h.moveIn?.every((i) => i.who !== 'renter' || i.doneAt) && can(c, 'keys')) out.push(form('keys', h.id, here, busy('Hand over keys')));
-  const rt = h.stage === 'resident' && can(c, 'leasing.view') ? renewalTodo(x, h) : undefined;
+  const mt = h.moveOut && (can(c, 'leasing.view') || can(c, 'deposits.return')) ? moveOutTodo(x, h) : undefined;
+  const rt = h.stage === 'resident' && !h.moveOut && can(c, 'leasing.view') ? renewalTodo(x, h) : undefined;
+  if (mt || (h.moveOut && (can(c, 'leasing.view') || can(c, 'deposits.return')))) out.push(link(openHref(base, h.id, 'moveout'), mt && mt.urgency !== 'soon' ? (mt.title.startsWith('Send') ? 'Deposit statement' : mt.title.startsWith('Inspect') ? 'Inspect the home' : 'Keys back') : 'See the move-out', mt && mt.urgency !== 'soon' ? 'primary' : 'secondary'));
   if (rt) out.push(link(openHref(base, h.id, 'renewal'), rt.who === 'staff' && rt.urgency !== 'soon' ? (rt.title.startsWith('Countersign') ? 'Countersign renewal' : rt.title.startsWith('Offer') ? 'Offer a renewal' : 'See the renewal') : 'See the renewal', rt.who === 'staff' && rt.urgency !== 'soon' ? 'primary' : 'secondary'));
-  if ((h.stage === 'resident' || h.stage === 'moving_in') && can(c, 'money.edit')) out.push(moneyButtons(c, h, here, pop));
+  if (['resident', 'moving_in', 'moved_out'].includes(h.stage) && can(c, 'money.edit')) out.push(moneyButtons(c, h, here, pop));
   if (can(c, 'messages')) out.push(link(openHref(base, h.id, 'messages'), 'Message', 'ghost'));
   return out.join('');
 }

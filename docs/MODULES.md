@@ -121,7 +121,7 @@ come later.
 | 1 | **Leasing to rent** | Today list, pipeline board, household file, screening decision, lease sending and countersigning, move-in checklist, rent and late-fee checks | Find a home with the full monthly price, book a tour, apply, see the decision, sign, move-in steps, pay, autopay | **Built (round 4)** |
 | 2 | **Maintenance and work orders** | Work order board, assign to staff or a vendor, schedule, parts and cost, emergency path, make-ready between residents | Report a problem, permission to enter, track it, confirm it's fixed and rate it | **Built (round 5)** |
 | 3 | **Renewals** | Leases ending list, renewal offers with the new rent, follow-ups, notice to vacate | See the offer, compare terms, sign, or give notice | **Built (round 9)** |
-| 4 | **Move-out and deposits** | Move-out inspection against the move-in report, itemized deductions, deposit return within NC's 30 days | Give notice, book the walk-through, see deductions, get the refund | Planned |
+| 4 | **Move-out and deposits** | Move-out inspection against the move-in report, itemized deductions, deposit return within NC's 30 days | Give notice, book the walk-through, see deductions, get the refund | **Built (round 10)** |
 | 5 | **Messages** | One inbox per household (text, email, portal), templates, bulk notices | Message the office, get notices in one place | **Built (round 7)**, sending simulated |
 | 6 | **Accounting basics** | Ledger per household, deposit trust account, bank deposits, owner statements, payables for vendors | Statement and payment history | Partly built: ledgers, checks and money orders, charges and credits, owner statements (round 7). Bank and payables later |
 | 7 | **Reports and owner view** | Rent roll, who owes, leases ending, occupancy, leasing funnel, work order times, owner reports | — | Partly built (rounds 1 to 3) |
@@ -157,6 +157,7 @@ can be swapped without touching the features. Three rules hold everywhere:
 | Leasing | Answers inquiries and books tours after hours, drafts follow-ups for leads that went quiet | Message templates | Planned |
 | Screening | Summarizes an application for the manager (income, history, what's missing). It never decides, and never sees or infers anything the fair housing rules protect | Rule checks (built round 4) | Planned, needs a fair housing review first |
 | Rent | Delinquency risk: who is likely to pay late this month, so the office reaches out early and kindly | Aging buckets and late-fee rules | Planned |
+| Move-out | Compares the move-in and move-out notes and photos room by room and flags what reads as damage vs normal wear. It never sets an amount or sends anything; the manager decides every charge | Rules sort each note into wear, damage or look again, and price damage from your guide, prorated for age (built round 10) | **Built (round 10)** for notes. Photo comparison needs real uploads and a key |
 | Renewals | Suggests the renewal rent from market, the home's history and the chance this household leaves | A capped step toward listed rent (built round 9) | Planned |
 | Messages | Drafts replies in the office's voice, sorts the inbox by urgency, translates | Templates (built round 7) | Planned |
 | Accounting | Flags odd entries: a payment on the wrong ledger, a charge twice, a vendor bill that doesn't match the work order | Data checks (built rounds 1 to 3) | Planned |
@@ -283,9 +284,41 @@ Payments, screening reports and messages are simulated. Nothing is charged or se
 - **Fix:** staff can no longer sign a lease or renewal on a resident's behalf from the
   company side.
 
+## What round 10 built (move-out and deposit returns)
+
+- **Move-outs page** with Moving out, To inspect, Deposit statement due and Closed, and a
+  Move-out tab in every resident's panel. Notice (from the resident or the office) starts
+  a checklist: forwarding address, walk-through time, utilities, keys.
+- **The 30-day clock:** marking the keys back is the day North Carolina counts from. The
+  page, the panel, Today and the brief all show the due date and days left.
+- **Inspection:** a note per room next to what the move-in report said. The rules read
+  each note as normal wear (never charged), damage, or look again. Damage gets a
+  suggested charge from a price guide, prorated for age where things wear out (carpet,
+  paint, blinds). Something already noted at move-in isn't charged again.
+- **Deposit statement:** suggested lines in gold until someone keeps or removes them,
+  each with the reason the law allows. Unpaid rent and bills on the ledger come off
+  first. Send the final statement (refund by check or bank transfer, simulated), or an
+  interim one inside 30 days when damage can't be priced yet, with the final by day 60.
+  The deposit credit and anything still owed go on the ledger, and the result is queued
+  back to the system that owns the lease.
+- **Resident side:** their move-out steps, the date the statement is due, and the
+  itemized statement with the refund once it's sent.
+- **Permissions:** leasing staff run the checklist and the inspection; only people who
+  approve deposits (manager, accountant, owner) change charges or send the statement.
+- **AI:** with a key, a second reading of the inspection notes flags rooms where it
+  disagrees with the rules. It never changes a charge.
+
 ## Rules used (check with a North Carolina attorney before real use)
 
 - Security deposit limits, trust account and 30-day return: NC G.S. 42-50 to 42-52.
+- Move-out (round 10): deposits held in a trust account or bonded (G.S. 42-50); only the
+  uses in G.S. 42-51 can be deducted; an itemized statement and any refund within 30
+  days after the tenancy ends and possession is delivered, or an interim accounting with
+  the final within 60 days; no deductions for normal wear and tear; with no forwarding
+  address, hold the balance at least 6 months (G.S. 42-52). Willfully missing these can
+  cost the right to keep any of the deposit, plus damages (G.S. 42-55). The price guide
+  and the proration are our own sample numbers, not law.
+  Source: https://www.ncleg.gov/enactedlegislation/statutes/html/byarticle/chapter_42/article_6.html
 - Pet fee: G.S. 42-53. Renters insurance, renter picks the company: G.S. 42-46(l).
 - Late fees: no fee until 5 days late, capped at the greater of $15 or 5% of rent: G.S. 42-46.
 - Adverse action notice for a denial or a condition: Fair Credit Reporting Act, 15 U.S.C. 1681m.

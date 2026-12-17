@@ -123,6 +123,8 @@ export const ACTION_PERM: Record<string, Perm> = {
   record_payment: 'money.edit', adjust: 'money.edit', message: 'messages', bulk: 'messages', start_convo: 'messages', owner_contract: 'accounting',
   send_renewal: 'lease.send', withdraw_renewal: 'lease.send', remind_renewal: 'leasing.work', countersign_renewal: 'lease.countersign',
   give_notice: 'leasing.work', renew: 'leasing.work',
+  mo_address: 'leasing.work', mo_walk: 'leasing.work', mo_step: 'leasing.work', mo_inspect: 'leasing.work', mo_keys: 'keys',
+  mo_deposit: 'deposits.return', mo_add: 'deposits.return', mo_keep: 'deposits.return', mo_remove: 'deposits.return', mo_send: 'deposits.return',
 };
 
 /** Who in the demo could do it instead, for a plain "ask Dev" message. */
