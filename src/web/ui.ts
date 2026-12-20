@@ -497,6 +497,8 @@ ul.checks{list-style:none;margin:0;padding:0}ul.checks li{display:flex;gap:10px;
 .ck.ok{background:var(--good-air);color:var(--good)}.ck.warn{background:var(--warn-air);color:var(--warn)}.ck.bad{background:var(--bad-air);color:var(--bad)}
 .billgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 12px;margin:6px 0 10px}.billgrid .wide{grid-column:1/-1}
 pre.billtext{white-space:pre-wrap;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--sunk);border:1px solid var(--hair);border-radius:10px;padding:10px 12px;margin:8px 0 0;max-height:260px;overflow:auto}
+.decide-form{margin:6px 0 2px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}.decide-form .check{margin:0}
+ol.guide{padding-left:22px;margin:0 0 18px}ol.guide li{margin:0 0 12px}ol.guide .gstep{display:inline-flex;gap:10px;align-items:baseline;text-decoration:none;color:var(--ink)}ol.guide .gstep strong{color:var(--accent-dark,var(--accent))}ol.guide .gstep:hover strong{text-decoration:underline}
 textarea.billtext{min-height:150px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
 .unreadnote{display:flex;gap:8px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--brand-2-air);color:var(--brand-2);text-decoration:none;font-weight:550;margin-bottom:12px}
 form.inline{display:inline}

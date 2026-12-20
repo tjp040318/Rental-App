@@ -212,8 +212,8 @@ export function seedRenewals(x: Ops): void {
   if (all.some((h) => h.renewal)) return;
   const at = (t: string): Ops => ({ ...x, now: () => t, today: t.slice(0, 10) });
   const by = (n: string) => all.find((h) => h.name === n);
-  const avery = by('Avery Brooks');
-  if (avery) giveNotice(at('2026-12-01T18:20'), avery.id, '2026-12-31', 'Bought a house', 'renter', 'Avery Brooks');
+  const avery = by('Blake Brooks');
+  if (avery) giveNotice(at('2026-12-01T18:20'), avery.id, '2026-12-31', 'Bought a house', 'renter', 'Blake Brooks');
   const ortiz = by('Jamie Ortiz and Drew Ortiz');
   if (ortiz) {
     const o = renewalDraft(at('2026-11-10T10:00'), ortiz).options;

@@ -68,7 +68,7 @@ test('the sample turns: Elena Ruiz\'s old home in progress, Owen Fischer\'s read
 });
 
 test('a move-out with a move-in the next day shows up as at risk before the keys are back', () => {
-  const c = comingTurns(ctx.x).find((r) => r.h.name === 'Avery Brooks')!;
+  const c = comingTurns(ctx.x).find((r) => r.h.name === 'Blake Brooks')!;
   assert.ok(c);
   assert.equal(c.next?.h.name, 'Marcus Lee');
   assert.equal(c.gapDays, 1, 'out Dec 31, in Jan 2: one day in between');
@@ -80,10 +80,10 @@ test('a move-out with a move-in the next day shows up as at risk before the keys
 });
 
 test('the keys coming back open a turn, and the inspection adds repair steps', () => {
-  const id = h('Avery Brooks').id;
+  const id = h('Blake Brooks').id;
   const before = turns(ctx.x).all().length;
   keysBack(at('2026-12-31T11:00'), id, 'Dev Patel');
-  const t = openTurnFor(ctx.x, h('Avery Brooks').unitId)!;
+  const t = openTurnFor(ctx.x, h('Blake Brooks').unitId)!;
   assert.equal(turns(ctx.x).all().length, before + 1);
   assert.equal(t.steps.filter((s) => s.source === 'inspection').length, 0, 'no inspection yet');
   assert.ok(viewTurn(at('2026-12-31T11:00'), t).atRisk, 'Marcus Lee moves in two days later');
@@ -96,7 +96,7 @@ test('the keys coming back open a turn, and the inspection adds repair steps', (
 });
 
 test('steps go out as one work order, and finishing the job finishes the steps', () => {
-  const t = openTurnFor(ctx.x, h('Avery Brooks').unitId)!;
+  const t = openTurnFor(ctx.x, h('Blake Brooks').unitId)!;
   const fix = t.steps.find((s) => s.source === 'inspection')!;
   const w = sendSteps(at('2026-12-31T12:00'), t.id, [fix.key, 'paint'], 'tomas', office);
   assert.equal(w.turnId, t.id);
@@ -114,7 +114,7 @@ test('steps go out as one work order, and finishing the job finishes the steps',
 });
 
 test('a home can only be marked ready when every step is done or skipped, then it learns and writes back', () => {
-  const t = openTurnFor(ctx.x, h('Avery Brooks').unitId)!;
+  const t = openTurnFor(ctx.x, h('Blake Brooks').unitId)!;
   assert.throws(() => markReady(ctx.x, t.id, 'Ray'), /still open/);
   assert.throws(() => skipStep(ctx.x, t.id, 'clean', '  ', 'Ray'), /reason|why/i);
   const history = turns(ctx.x).history().length;

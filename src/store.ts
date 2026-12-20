@@ -11,7 +11,7 @@ export interface OutboxItem {
   id: number;
   connectorId: string;
   request: WriteRequest;
-  status: 'pending' | 'done' | 'failed';
+  status: 'pending' | 'done' | 'failed' | 'kept';
   result?: WriteResult;
 }
 
@@ -118,9 +118,30 @@ export class Store {
     return this.db.prepare('SELECT entity, external_id, message FROM sync_errors WHERE run_id = ?').all(runId) as never;
   }
 
+  /**
+   * Queues a change to go back to the system that owns the record. For a property that runs on
+   * HaiRent (moved off its old system), nothing goes back: the change is logged as kept here.
+   */
   enqueueWrite(connectorId: string, request: WriteRequest, now: string): number {
+    if (this.ownsProperty(request)) {
+      const res = this.db.prepare("INSERT INTO outbox (connector_id, request, status, result, created_at, done_at) VALUES (?, ?, 'kept', ?, ?, ?)")
+        .run(connectorId, JSON.stringify(request), JSON.stringify({ ok: true, kept: true }), now, now);
+      return Number(res.lastInsertRowid);
+    }
     const res = this.db.prepare('INSERT INTO outbox (connector_id, request, created_at) VALUES (?, ?, ?)').run(connectorId, JSON.stringify(request), now);
     return Number(res.lastInsertRowid);
+  }
+
+  /** The property a write is about, from its target: the property itself, or its unit's or lease's. */
+  private ownsProperty(req: WriteRequest): boolean {
+    const exists = this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'property_systems'").get();
+    if (!exists) return false;
+    const t = req.target ?? {};
+    const of = (id?: string) => (id ? (this.get(id) as { propertyId?: string } | undefined)?.propertyId : undefined);
+    const pid = t.propertyId ?? of(t.unitId) ?? of(t.leaseId);
+    if (!pid) return false;
+    const row = this.db.prepare('SELECT data FROM property_systems WHERE property_id = ?').get(pid) as { data: string } | undefined;
+    return !!row && JSON.parse(row.data).mode === 'hairent';
   }
 
   pendingWrites(connectorId: string): OutboxItem[] {

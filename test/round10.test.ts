@@ -44,7 +44,7 @@ test('things that wear out are prorated by how long they lived there', () => {
 });
 
 test('the sample move-outs sit at each step with the right numbers and dates', () => {
-  assert.equal(moveOutBucket(h('Avery Brooks')), 'upcoming');
+  assert.equal(moveOutBucket(h('Blake Brooks')), 'upcoming');
   assert.equal(moveOutBucket(h('Elena Ruiz')), 'statement');
   assert.equal(moveOutBucket(h('Owen Fischer')), 'done');
   const e = h('Elena Ruiz');
@@ -62,7 +62,7 @@ test('the sample move-outs sit at each step with the right numbers and dates', (
   assert.equal(o.refundCents, 128500);
   assert.equal(o.daysAfterKeys, 18);
   assert.ok(o.writeBackId, 'the result was queued to the owning system');
-  assert.equal(statementDraft(ctx.x, h('Avery Brooks')).depositCents, undefined, "Yardi didn't send Avery's deposit, so the office enters it");
+  assert.equal(statementDraft(ctx.x, h('Blake Brooks')).depositCents, undefined, "Yardi didn't send Blake's deposit, so the office enters it");
 });
 
 test('the move-outs page, panel and resident view show each step to the right people', () => {
@@ -83,9 +83,9 @@ test('the move-outs page, panel and resident view show each step to the right pe
   assert.match(renter, /Thanks for living with us/);
   assert.match(renter, /Dec 30, 2026/);
   assert.doesNotMatch(renter, /undefined|NaN/);
-  const upcoming = String(render(ctx, `/renter/${hid('Avery Brooks')}`).body);
+  const upcoming = String(render(ctx, `/renter/${hid('Blake Brooks')}`).body);
   assert.match(upcoming, /418 Juniper Lane/);
-  assert.match(String(render(as('avery'), '/').body), /Elena Ruiz/, 'the statement due shows on Today');
+  assert.match(String(render(as('avery'), '/?tab=needs').body), /Elena Ruiz/, 'the statement due shows on Today');
 });
 
 test('only people who approve deposits can change charges or send the statement', () => {
@@ -102,48 +102,48 @@ test('a resident can fill in their own move-out steps, and only their own', () =
     const o = serve(ctx, gate, { method: 'POST', url: '/signin', headers: { host: 'app.test' }, body: new URLSearchParams({ email, password: 'demo' }).toString(), ip: '9.9.9.8' });
     return ([] as string[]).concat(o.headers?.['Set-Cookie'] ?? []).map((c) => c.split(';')[0]).find((c) => c.startsWith('hairent_session='))!;
   };
-  const avery = h('Avery Brooks');
+  const avery = h('Blake Brooks');
   const ck = cookieFor(avery.email!);
   assert.ok(ck, 'Avery can sign in');
   const send = (action: string, id: string, fields: Record<string, string>) => serve(ctx, gate, { method: 'POST', url: `/do/${action}`, headers: { cookie: ck, host: 'app.test' }, body: new URLSearchParams({ id, back: `/renter/${id}`, ...fields }).toString() });
   assert.equal(send('mo_address', avery.id, { address: '12 Birch Road, Apex, NC 27502' }).status, 303);
-  assert.equal(h('Avery Brooks').moveOut!.forwardingAddress, '12 Birch Road, Apex, NC 27502');
+  assert.equal(h('Blake Brooks').moveOut!.forwardingAddress, '12 Birch Road, Apex, NC 27502');
   assert.equal(send('mo_address', hid('Elena Ruiz'), { address: '1 Fake Street' }).status, 403, "not someone else's");
   assert.equal(send('mo_keys', avery.id, {}).status, 403, 'residents cannot mark their own keys back');
   assert.equal(send('mo_send', avery.id, { kind: 'final' }).status, 403);
 });
 
 test('the keys start the clock; notice cannot be withdrawn after that', () => {
-  const id = hid('Avery Brooks');
+  const id = hid('Blake Brooks');
   assert.match(act('dev', 'mo_keys', { id, back: '/moveouts' }).err ?? '', /Mark the keys back when you have them/, 'two weeks early is too soon');
   assert.throws(() => withdrawRenewal(ctx.x, hid('Elena Ruiz'), 'Dev'), /keys are already back/);
 });
 
 test('the whole move-out: keys, inspection, deposit, statement, ledger and write-back', () => {
-  const id = hid('Avery Brooks');
+  const id = hid('Blake Brooks');
   keysBack(at('2026-12-31T11:00'), id, 'Dev (manager)');
-  const m = h('Avery Brooks').moveOut!;
-  assert.equal(h('Avery Brooks').stage, 'moved_out');
+  const m = h('Blake Brooks').moveOut!;
+  assert.equal(h('Blake Brooks').stage, 'moved_out');
   assert.equal(statementDue(m), '2027-01-30');
-  assert.match(statementDraft(at('2027-01-02T09:00'), h('Avery Brooks')).problems.join(' '), /Enter the deposit held/);
+  assert.match(statementDraft(at('2027-01-02T09:00'), h('Blake Brooks')).problems.join(' '), /Enter the deposit held/);
   recordInspection(at('2026-12-31T11:30'), id, { 'Kitchen': 'Burn mark on the counter', 'Living room': 'Hole in the wall behind the door', 'Bedrooms': '', 'Floors and walls': 'Small scuffs, normal wear' }, 'Dev (manager)');
-  const insp = h('Avery Brooks').moveOut!.inspection!;
+  const insp = h('Blake Brooks').moveOut!.inspection!;
   assert.equal(insp.rooms.find((r) => r.room === 'Bedrooms')!.moveOut, 'Looks fine', 'a blank room reads as fine');
   assert.equal(insp.rooms.find((r) => r.room === 'Floors and walls')!.reading, 'wear');
   setDeposit(at('2027-01-02T09:00'), id, 10000, 'Lena Brooks');
-  const before = balance(ctx.x, h('Avery Brooks')).owedCents;
+  const before = balance(ctx.x, h('Blake Brooks')).owedCents;
   const pending = ctx.x.store.db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE request LIKE '%deposit_disposition%'").get() as { n: number };
-  const d = statementDraft(at('2027-01-02T09:00'), h('Avery Brooks'));
+  const d = statementDraft(at('2027-01-02T09:00'), h('Blake Brooks'));
   assert.ok(d.deductedCents > 10000, 'charges are more than this small deposit');
   sendStatement(at('2027-01-02T09:00'), id, 'final', 'Lena Brooks', 'check');
-  const s = h('Avery Brooks').moveOut!.statement!;
+  const s = h('Blake Brooks').moveOut!.statement!;
   assert.equal(s.refundCents, 0);
   assert.equal(s.stillOwedCents, d.deductedCents - 10000);
   assert.equal(s.daysAfterKeys, 2);
   assert.equal(s.mailedTo, '12 Birch Road, Apex, NC 27502');
-  assert.equal(h('Avery Brooks').moveOut!.status, 'closed');
-  assert.equal(moveOutBucket(h('Avery Brooks')), 'done');
-  const after = balance(ctx.x, h('Avery Brooks')).owedCents;
+  assert.equal(h('Blake Brooks').moveOut!.status, 'closed');
+  assert.equal(moveOutBucket(h('Blake Brooks')), 'done');
+  const after = balance(ctx.x, h('Blake Brooks')).owedCents;
   assert.equal(after - before, s.stillOwedCents - Math.min(10000, before > 0 ? before : 0), 'what the deposit doesn\'t cover goes on their ledger');
   const now = ctx.x.store.db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE request LIKE '%deposit_disposition%'").get() as { n: number };
   assert.equal(now.n, pending.n + 1, 'the statement is queued back to the owning system');

@@ -140,7 +140,7 @@ export function renewalPanel(c: WebContext, h: Household, here: string, pop: (id
     const sync = r.writeBackId ? (c.store.db.prepare('SELECT status FROM outbox WHERE id = ?').get(r.writeBackId) as { status: string } | undefined)?.status : undefined;
     out.push(card(`<h3>${chip('Renewed', 'good')} ${esc(TERM_LABEL[opt.months])} at ${esc(money(opt.rentCents))}</h3>
       <dl class="facts">${fact('New dates', `${esc(fmtDate(r.newStart!))}${r.newEnd ? ` to ${esc(fmtDate(r.newEnd))}` : ', month to month'}`)}${fact('Countersigned', `${esc(fmtWhen(r.countersignedAt!))} by ${esc(r.countersignedBy ?? '')}`)}
-      ${fact('Sent to their system', sync ? esc(sync === 'pending' ? 'Queued' : sync) : 'Not connected')}</dl>`) + signers);
+      ${fact('Sent to their system', sync ? esc(sync === 'pending' ? 'Queued' : sync === 'kept' ? 'Not needed: this property runs on HaiRent' : sync) : 'Not connected')}</dl>`) + signers);
   } else if (r.status === 'notice') {
     const left = daysTo(c.today, r.moveOutDate!);
     out.push(card(`<div class="eyebrow">Moving out</div><h3>${esc(fmtDate(r.moveOutDate!))} <span class="small muted">${left >= 0 ? `in ${left} days` : 'passed'}</span></h3>

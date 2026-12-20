@@ -32,6 +32,11 @@ API keys come from environment variables (`RENTVINE_ACCESS_KEY`, `RENTVINE_SECRE
 export standing in for Yardi), adds made-up renters at every step, and starts the app
 on your own computer. If port 3000 is busy, run `PORT=3001 npm run web`.
 
+Changes are saved in `data/hairent.db`, so they're still there after a restart. The first
+start moves the sample's dates to the current month. To start over, sign in as the owner
+(avery) and open Setup, Demo guide, Reset the demo. The Demo guide is a ten-minute walk
+through one story: keep Yardi, see HaiRent work on top, then move a property off Yardi.
+
 **Sign in: http://localhost:3000**
 
 Every page needs an account. The sign-in page lists sample accounts: click one to

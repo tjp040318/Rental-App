@@ -15,7 +15,7 @@ const idOf = (name: string) => ctx.x.ops.all().find((h) => h.name === name)!.id;
 
 test('Today opens a renter\'s file in a side panel, with its own tabs', () => {
   const maya = idOf('Maya Thompson');
-  const today = page('avery', '/');
+  const today = page('avery', '/?tab=needs');
   assert.ok(today.html.includes(`/?tab=needs&amp;open=${maya}`) || today.html.includes(`/?tab=needs&open=${maya}`), 'rows open the panel on Today');
   const open = page('avery', `/?tab=needs&open=${maya}`);
   assert.ok(open.html.includes('class="drawer') && open.html.includes('Maya Thompson'));

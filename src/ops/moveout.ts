@@ -430,7 +430,7 @@ export function seedMoveOuts(x: Ops): void {
   const all = x.ops.all();
   if (all.some((h) => h.moveOut?.forwardingAddress || h.moveOut?.keysBackAt)) return;
   const at = (t: string): Ops => ({ ...x, now: () => t, today: t.slice(0, 10) });
-  const avery = all.find((h) => h.name === 'Avery Brooks' && h.renewal?.status === 'notice');
+  const avery = all.find((h) => h.name === 'Blake Brooks' && h.renewal?.status === 'notice');
   if (avery) {
     const h = x.ops.get(avery.id)!;
     if (!h.moveOut) { startMoveOut(x, h, h.renewal!.moveOutDate!); x.ops.save(h); }

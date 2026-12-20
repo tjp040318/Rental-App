@@ -37,6 +37,36 @@ function queue(c: WebContext, todos: Todo[], base: string, openId: string | unde
   }).join('')}</div>`;
 }
 
+const AREAS: { label: string; who: string; href: string; re: RegExp }[] = [
+  { label: 'Leads and tours', who: 'Leasing agents', href: '/leasing', re: /^(Reply to|Follow up|Self-guided tour|In-person tour|Video tour|Tour)/ },
+  { label: 'Renewals', who: 'Property managers', href: '/renewals', re: /renewal/i },
+  { label: 'Applications, leases and keys', who: 'Property managers and leasing', href: '/leasing', re: /^(Decide on|Send .* lease|Countersign|Hand .* keys)/ },
+  { label: 'Move-outs and deposits', who: 'Property managers', href: '/moveouts', re: /(moves out|deposit|^Inspect|keys back)/i },
+  { label: 'Unit turns', who: 'Maintenance supervisor', href: '/turns', re: /turn/i },
+  { label: 'Vendor bills', who: 'Maintenance office and accounting', href: '/invoices', re: /vendor invoice/ },
+];
+
+/** The owner's view of the day: what's open in each area, the most pressing item, and who it waits on. */
+function teamSummary(mine: Todo[], repairs: { title: string; detail: string; tone: string }[], moneyN: number, owedN: number): string {
+  const used = new Set<Todo>();
+  const rows = AREAS.map((a) => {
+    const items = mine.filter((t) => !used.has(t) && a.re.test(t.title));
+    items.forEach((t) => used.add(t));
+    return { ...a, items };
+  });
+  const other = mine.filter((t) => !used.has(t));
+  const line = (label: string, href: string, n: number, now: number, top: string, who: string) =>
+    `<a class="q" href="${esc(href)}">${avatar(label)}<div style="min-width:0"><div class="t">${esc(label)} <span class="dim">${n}</span></div><div class="d">${esc(top)}</div></div><div class="m">${now ? chip(`${now} now`, 'bad') : chip('On track', 'good')}<div style="margin-top:4px">${esc(who)}</div></div>${icon('chevron', 16)}</a>`;
+  const out = rows.filter((r) => r.items.length).map((r) => {
+    const sorted = r.items.slice().sort((a, b) => ORDER[a.urgency] - ORDER[b.urgency]);
+    return line(r.label, r.href, r.items.length, r.items.filter((t) => t.urgency === 'now').length, `${sorted[0].title}${sorted.length > 1 ? `, and ${sorted.length - 1} more` : ''}`, r.who);
+  });
+  if (repairs.length) out.push(line('Repairs', '/work', repairs.length, repairs.filter((a) => a.tone === 'bad').length, `${repairs[0].title}: ${repairs[0].detail}`, 'Maintenance supervisor'));
+  if (moneyN) out.push(line('Money', '/accounting', moneyN, 0, owedN ? `${owedN} household${owedN > 1 ? 's' : ''} owe rent` : 'Late fees to fix', 'Accounting'));
+  if (other.length) out.push(line('Other', '/?tab=needs', other.length, other.filter((t) => t.urgency === 'now').length, other[0].title, 'The team'));
+  return out.length ? `<div class="queue">${out.join('')}</div><p class="small muted" style="margin-top:10px">Each person sees their own list. Open Every step for all of it in one place.</p>` : '<p class="empty">Nothing open across the team.</p>';
+}
+
 export function todayPage(c: WebContext, url: URL): { body: string; panel: string; title: string; sub: string } {
   const { x } = c;
   const leasing = can(c, 'leasing.view');
@@ -69,8 +99,12 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
   if (!leasing) for (const b of bills) moneyRows.push(`<a class="q" href="${esc(b.href)}">${avatar(b.title)}<div style="min-width:0"><div class="t">${esc(b.title)}</div><div class="d">${esc(b.detail)}</div></div><div class="m">${urgencyChip(b.urgency)}</div>${icon('chevron', 16)}</a>`);
   if (owed.length) moneyRows.push(`<a class="q" href="/accounting?tab=receivables">${avatar('$ R')}<div style="min-width:0"><div class="t">${owed.length} households owe ${money(owed.reduce((s, r) => s + r.b.owedCents, 0))}</div><div class="d">Biggest: ${esc(owed.slice().sort((a, b) => b.b.owedCents - a.b.owedCents).slice(0, 2).map((r) => `${r.h.name} ${money(r.b.owedCents)}`).join(', '))}</div></div><div class="m">${chip('Rent', 'warn')}</div>${icon('chevron', 16)}</a>`);
 
+  // The owner sees the whole team's work, so their Today starts with it grouped by area and by
+  // who it waits on, not as one long list of other people's steps.
+  const isOwner = userOf(c).role === 'owner';
   const tabList = [
-    ...(leasing ? [{ key: 'needs', label: 'Needs you', count: mine.length }, { key: 'waiting', label: 'Waiting on renters', count: theirs.length }] : []),
+    ...(isOwner ? [{ key: 'team', label: 'Across the team', count: undefined }] : []),
+    ...(leasing ? [{ key: 'needs', label: isOwner ? 'Every step' : 'Needs you', count: mine.length }, { key: 'waiting', label: 'Waiting on renters', count: theirs.length }] : []),
     ...(repairs.length ? [{ key: 'maintenance', label: 'Maintenance', count: repairs.length }] : []),
     ...(money_ ? [{ key: 'money', label: 'Money', count: moneyRows.length }] : []),
   ];
@@ -82,7 +116,8 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
   const panel = openH && seesHousehold(c, openH) && (leasing || money_) ? householdDrawer(c, openH, base, url.searchParams.get('ptab'), url.searchParams.get('hf') ?? 'all') : '';
 
   let list = '';
-  if (tab === 'needs') list = queue(c, mine, base, openId, 'Nothing needs you right now. Enjoy it.');
+  if (tab === 'team') list = teamSummary(mine, repairs, moneyRows.length, owed.length);
+  else if (tab === 'needs') list = queue(c, mine, base, openId, 'Nothing needs you right now. Enjoy it.');
   else if (tab === 'waiting') list = queue(c, theirs, base, openId, 'Nobody owes you anything.');
   else if (tab === 'maintenance') list = `<div class="queue">${repairs.map((a) => `<a class="q" href="/work/${a.woId}">${avatar(a.title)}<div style="min-width:0"><div class="t">${esc(a.title)}</div><div class="d">${esc(a.detail)}</div></div><div class="m">${chip(a.tone === 'bad' ? 'Now' : 'Today', a.tone)}</div>${icon('chevron', 16)}</a>`).join('')}</div>`;
   else list = moneyRows.length ? `<div class="queue">${moneyRows.join('')}</div>` : '<p class="empty">Nothing about money needs you.</p>';
@@ -98,7 +133,9 @@ export function todayPage(c: WebContext, url: URL): { body: string; panel: strin
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const n = mine.length + (money_ ? moneyRows.length : 0) + repairs.length;
-  const sub = n ? `${n} thing${n > 1 ? 's' : ''} need${n > 1 ? '' : 's'} you today.` : 'Nothing needs you right now.';
+  const nowN = mine.filter((t) => t.urgency === 'now').length + repairs.filter((a) => a.tone === 'bad').length;
+  const sub = isOwner ? (n ? `${n} thing${n > 1 ? 's are' : ' is'} open across the team${nowN ? `, ${nowN} of them now` : ''}.` : 'Nothing is open across the team.')
+    : n ? `${n} thing${n > 1 ? 's' : ''} need${n > 1 ? '' : 's'} you today.` : 'Nothing needs you right now.';
   const body = `${brief}<div class="stats">
     ${stat('Occupancy', `${occ}%`, `${rr.length} homes you look after`, can(c, 'reports.view') ? '/reports' : '')}
     ${leasing ? stat('Homes open to rent', String(open.length), open.length ? `next: ${open[0].label.replace(', unit', '')}` : 'all held', '/homes') : ''}
@@ -279,7 +316,7 @@ export function rentPage(c: WebContext): string {
   <h2>Who owes</h2>${bulkWrap(c, '/rent', table([...(can(c, 'messages') ? [''] : []), 'Household', 'Home', 'Owed', 'Oldest charge', 'Comes from'], owing.map(({ h, b }) => [...(can(c, 'messages') ? [pick(h, true)] : []), `<a href="${openHref('/residents', h.id)}">${esc(h.name)}</a>`, esc(unitInfo(x, h.unitId)?.label ?? ''), `<strong>${esc(money(b.owedCents))}</strong>`, esc(b.lines[0] ? `${fmtDate(b.lines[0].date)}, ${b.lines[0].description}` : ''), esc([...new Set(b.lines.map((l) => l.from === 'here' ? APP_NAME : l.from))].join(', '))]), { numeric: [can(c, 'messages') ? 3 : 2], empty: 'Nobody owes anything.' }), ['rent_due', 'general'])}
   <h2>Payments made here</h2>${table(['When', 'Household', 'Amount', 'How', 'Sent back to their system'], pays.slice().reverse().map((p) => {
     const st = p.writeBackId ? outbox.get(p.writeBackId) : undefined;
-    return [esc(fmtWhen(p.at)), esc(byId.get(p.householdId)?.name ?? ''), esc(money(p.amountCents)), esc(p.method === 'bank' ? 'Bank transfer, free' : p.method === 'card' ? `Card, ${money(p.feeCents)} fee` : `${METHOD_LABEL[p.method]} at the office${p.by ? `, ${p.by}` : ''}`), st === 'pending' ? chip('Waiting to send', 'warn') : st === 'done' ? chip('Sent', 'good') : st === 'failed' ? chip('Needs a file export', 'bad') : chip('—', 'gray')];
+    return [esc(fmtWhen(p.at)), esc(byId.get(p.householdId)?.name ?? ''), esc(money(p.amountCents)), esc(p.method === 'bank' ? 'Bank transfer, free' : p.method === 'card' ? `Card, ${money(p.feeCents)} fee` : `${METHOD_LABEL[p.method]} at the office${p.by ? `, ${p.by}` : ''}`), st === 'pending' ? chip('Waiting to send', 'warn') : st === 'done' ? chip('Sent', 'good') : st === 'kept' ? chip('Kept in HaiRent', 'good') : st === 'failed' ? chip('Needs a file export', 'bad') : chip('—', 'gray')];
   }), { numeric: [2], empty: 'No payments yet. Try paying as a resident in the renter app.' })}
   <h2>The rules this follows</h2>${card(`<ul class="small" style="margin:0;padding-left:18px"><li>Rent is due on the 1st. A late fee can start once rent is 5 days late; the most it can be is the greater of $15 or 5% of rent (${money(ncLateFeeCapCents(150000))} on $1,500 rent).</li><li>Bank transfers are free. Cards carry a ${(FEES.cardFeeRate * 100).toFixed(2)}% fee, shown before the renter pays.</li><li>Payments taken here are queued back to the system that owns the lease, so its ledger stays right.</li></ul>`)}`;
 }

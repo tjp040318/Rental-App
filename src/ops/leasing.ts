@@ -18,10 +18,9 @@ import { renewalTodo } from './renewals.ts';
 import { moveOutTodo } from './moveout.ts';
 
 export function makeOps(store: Store, today: string): Ops {
-  return {
-    store, ops: new OpsStore(store.db), today,
-    now: () => `${today}T${new Date().toTimeString().slice(0, 5)}`,
-  };
+  // `now` reads `today` off the object, so moving the demo's day (a reset) moves the clock too.
+  const o: Ops = { store, ops: new OpsStore(store.db), today, now: () => `${o.today}T${new Date().toTimeString().slice(0, 5)}` };
+  return o;
 }
 
 export class WorkflowError extends Error {}
@@ -519,5 +518,5 @@ export function fmtWhen(at: string): string {
   hh = hh % 12 || 12;
   return `${fmtDate(date)} at ${hh}:${String(mm).padStart(2, '0')} ${ampm}`;
 }
-const SYSTEMS: Record<string, string> = { rentvine: 'Rentvine', yardi: 'Yardi', csv: 'your file import', realpage: 'RealPage' };
+const SYSTEMS: Record<string, string> = { hairent: 'HaiRent', rentvine: 'Rentvine', yardi: 'Yardi', csv: 'your file import', realpage: 'RealPage' };
 export const systemName = (s: string) => SYSTEMS[s] ?? s;

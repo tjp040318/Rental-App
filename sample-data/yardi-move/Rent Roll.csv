@@ -1,0 +1,6 @@
+Lease Code,Property Code,Unit Code,Resident Codes,Lease Status,Lease From,Lease To,Lease Rent,Balance,Past Due
+L-5001,oak1,oak1-101,r100,Current,03/01/2026,02/28/2027,"1,425.00",0.00,0.00
+L-5002,oak1,oak1-102,r101|r102,Current,07/15/2026,07/14/2027,"1,800.00","1,875.00","1,875.00"
+L-5003,oak1,oak1-202,r103,Current,01/01/2026,12/31/2026,"2,100.00",150.00,0.00
+L-5004,oak1,oak1-203,r104,Notice,02/01/2026,01/31/2027,"1,825.00","(50.00)",0.00
+L-5005,oak1,oak1-201,r105,Current,10/01/2026,09/30/2027,"1,475.00",0.00,0.00

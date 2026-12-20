@@ -37,7 +37,7 @@ test('the sample bills come out of the checks the way a careful office would sor
   assert.equal(inv('i5').status, 'approved');
   assert.equal(inv('i6').turnId, 't2');
   assert.equal(flags(inv('i3')).length, 0, 'a clean bill was approved on its own');
-  assert.match(text(render(as('avery'), '/').body), /Review 3 vendor invoices \$1,354\.00 in all; Polar Air HVAC PA-10466: Labor at \$135\.00 an hour/, 'Today leads with the worst mismatch, not the copy');
+  assert.match(text(render(as('avery'), '/?tab=needs').body), /Review 3 vendor invoices \$1,354\.00 in all; Polar Air HVAC PA-10466: Labor at \$135\.00 an hour/, 'Today leads with the worst mismatch, not the copy');
 });
 
 test('quarter hours with a one-hour minimum', () => {
@@ -159,7 +159,7 @@ test('turn bills on the turn, vendor totals on the vendors tab, and the to-dos o
   const v = vendorSummary(ctx.x).find((s) => s.vendorId === 'polar')!;
   assert.ok(v.flagged >= 2 && v.heldBackCents > 0, 'Polar Air\'s overcharge is counted');
   assert.match(text(page('ray', '/invoices?tab=vendors').body), /\$110\.00 an hour/);
-  assert.match(text(page('avery', '/').body), /Pay \d approved vendor invoices? \$/, 'Avery approves and pays, so sees what is left to pay');
+  assert.match(text(page('avery', '/?tab=needs').body), /Pay \d approved vendor invoices? \$/, 'Avery approves and pays, so sees what is left to pay');
   assert.match(text(page('lena', '/?tab=money').body), /Pay \d approved vendor invoice/);
   assert.doesNotMatch(text(page('kim', '/').body), /vendor invoice/);
 });

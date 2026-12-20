@@ -50,7 +50,16 @@ import type { DeductionKind } from './ops/rules.ts';
 import { toCents } from './model.ts';
 import { aiFromEnv, noAi } from './ai/provider.ts';
 import type { AiProvider } from './ai/provider.ts';
-import { root, loadDemo } from './demo-data.ts';
+import { root, loadDemo, demoMeta, DEMO_TODAY } from './demo-data.ts';
+import { movePage, moveDetail, moveAct, parseMultipart } from './web/moves.ts';
+import { demoPage } from './web/demo.ts';
+import { moves, systemLabel, runsOnHaiRent } from './ops/moves.ts';
+/** What happens to a change: queued back to the old system, or kept here for a property that runs on HaiRent. */
+const goesBack = (c: WebContext, unitId?: string) => runsOnHaiRent(c.x, unitInfo(c.x, unitId)?.property.id) ? 'It stays in HaiRent, the record for this property now.' : 'It\'s queued back to their system.';
+import { monthsToShift, shiftDatabase, shiftIso } from './demo-clock.ts';
+import { syncConnector } from './sync.ts';
+import type { Store } from './store.ts';
+import type { Ops } from './ops/leasing.ts';
 
 export type { WebContext } from './web/context.ts';
 export { esc } from './web/ui.ts';
@@ -83,7 +92,7 @@ function nav(c: WebContext): NavGroup[] {
     can(c, 'messages') ? { href: '/messages', label: 'Messages', icon: 'messages', count: unreadCount(c) } : undefined,
     can(c, 'money.view') ? { href: '/accounting', label: 'Accounting', icon: 'accounting', match: under('/accounting') } : undefined,
     can(c, 'reports.view') ? { href: '/reports', label: 'Reports', icon: 'reports', match: under('/reports', '/rent-roll', '/delinquency', '/expiring', '/checks') } : undefined,
-    setupHref ? { href: setupHref, label: 'Setup', icon: 'setup', match: under('/connections', '/users') } : undefined,
+    setupHref ? { href: setupHref, label: 'Setup', icon: 'setup', match: under('/connections', '/users', '/move', '/demo') } : undefined,
   ].filter((i): i is NonNullable<typeof i> => !!i);
   return [{ items }];
 }
@@ -95,7 +104,7 @@ function sectionTabs(c: WebContext, path: string, url: URL): string {
   const sets: { paths: string[]; items: { href: string; label: string; show: boolean }[] }[] = [
     { paths: ['/residents', '/rent'], items: [{ href: '/residents', label: 'Residents', show: can(c, 'residents.view') }, { href: '/rent', label: 'Rent and balances', show: can(c, 'money.view') }] },
     { paths: ['/reports', '/rent-roll', '/delinquency', '/expiring', '/checks'], items: [['/reports', 'Overview'], ['/rent-roll', 'Rent roll'], ['/delinquency', 'Who owes'], ['/expiring', 'Leases ending'], ['/checks', 'Data problems']].map(([h, l]) => ({ href: h + keep, label: l, show: true })) },
-    { paths: ['/connections', '/users'], items: [{ href: '/connections', label: 'Connections', show: can(c, 'setup.connections') }, { href: '/users', label: 'Users and roles', show: can(c, 'users.manage') }] },
+    { paths: ['/connections', '/move', '/users', '/demo'], items: [{ href: '/connections', label: 'Connections', show: can(c, 'setup.connections') }, { href: '/move', label: 'Move to HaiRent', show: can(c, 'setup.connections') }, { href: '/users', label: 'Users and roles', show: can(c, 'users.manage') }, { href: '/demo', label: 'Demo guide', show: can(c, 'setup.connections') && (!c.session || !!c.demo) }] },
   ];
   const set = sets.find((s) => s.paths.includes(path));
   const items = set?.items.filter((i) => i.show) ?? [];
@@ -132,6 +141,7 @@ const PAGE_PERM: [RegExp, Perm[]][] = [
   [/^\/(reports|rent-roll|delinquency|expiring|checks)$/, ['reports.view']],
   [/^\/(connections|send-back\.csv)$/, ['setup.connections']],
   [/^\/users$/, ['users.manage']],
+  [/^\/(move(\/m\d+)?|demo)$/, ['setup.connections']],
   [/^\/work(\/w\d+)?$/, ['maintenance.all', 'maintenance.request', 'maintenance.assigned', 'vendor.jobs']],
   [/^\/$/, ['leasing.view', 'money.view', 'reports.view']],
 ];
@@ -149,7 +159,7 @@ function systemFilter(c: WebContext, path: string, system: string): string {
   return `<form method="get" action="${esc(path)}" class="filter"><label class="small muted">Show <select class="input" name="system" onchange="this.form.submit()">${options}</select></label><noscript><button class="btn secondary">Go</button></noscript></form>`;
 }
 
-export interface Out { status: number; type: string; body: string | Buffer; headers?: Record<string, string | string[]> }
+export interface Out { status: number; type: string; body: string | Buffer; headers?: Record<string, string | string[]>; /** Work that has to finish before the answer goes out (a demo reset, a file read). */ later?: Promise<Out> }
 const html = (body: string, status = 200): Out => ({ status, type: 'text/html; charset=utf-8', body });
 const USER_COOKIE = 'hairent_as';
 /** How the renter pages look for whoever is signed in: a resident gets Sign out and no way to other people. */
@@ -176,8 +186,8 @@ export function render(c: WebContext, rawUrl: string): Out {
     const back = url.searchParams.get('back') ?? '/';
     const nr = role(next.role);
     const rule = PAGE_PERM.find(([re]) => re.test(back));
-    const allowed = nr.portal === 'company' && (!rule || rule[1].some((p) => nr.perms.includes(p)));
-    const to = /^\/[\w/.-]*$/.test(back) && !back.startsWith('//') && allowed && !back.startsWith('/leasing/') ? back : nr.home;
+    const allowed = rule ? rule[1].some((p) => nr.perms.includes(p)) : nr.portal === 'company';
+    const to = /^\/[\w/.-]*(\?[\w=&%.-]*)?$/.test(back) && !back.startsWith('//') && allowed && !back.startsWith('/leasing/') ? back : nr.home;
     return { status: 303, type: 'text/plain', body: '', headers: { Location: withMsg(to, 'ok', `Now viewing as ${next.name}, ${role(next.role).label.toLowerCase()}.`), 'Set-Cookie': `${USER_COOKIE}=${next.id}; Path=/; SameSite=Lax; HttpOnly` } };
   }
   const rule = PAGE_PERM.find(([re]) => re.test(path));
@@ -261,6 +271,19 @@ export function render(c: WebContext, rawUrl: string): Out {
     return staff(w.title, workOrderPage(c, w));
   }
   if (path === '/connections') return staff('Connections', connectionsPage(c), 'The systems this reads from and writes back to');
+  if (path === '/move') return staff('Move to HaiRent', movePage(c), 'Which system is the record for each property, and moving them over one at a time');
+  const mm = path.match(/^\/move\/(m\d+)$/);
+  if (mm) {
+    const mv = moves(c.x).get(mm[1]);
+    if (!mv) return notFound();
+    if (!seesProp(c, mv.propertyId)) return page('Not part of this role', '<p>That property isn\'t one of yours.</p>', 403);
+    const pn = c.store.get<Property>(mv.propertyId)?.name ?? '';
+    return staff(`Moving ${pn}`, moveDetail(c, mv), `From ${systemLabel(mv.system)} to HaiRent`);
+  }
+  if (path === '/demo') {
+    if (c.session && !c.demo) return notFound();
+    return staff('Demo guide', demoPage(c), 'Ten minutes, one story: keep their system, see it work better, then move over');
+  }
   if (path === '/send-back.csv') {
     const conn = url.searchParams.get('connection') ?? '';
     if (!c.connections.some((x) => x.connector.id === conn)) return notFound();
@@ -361,7 +384,7 @@ export function act(c: WebContext, action: string, f: URLSearchParams): { ok: st
     case 'pay': pay(x, id, str(f, 'method') === 'card' ? 'card' : 'bank'); return { ok: 'Payment sent (simulated).' };
     case 'record_payment': {
       const h = recordPayment(x, id, dollars(f, 'amount', 'the amount received'), str(f, 'method') === 'money_order' ? 'money_order' : 'check', staffName(c), str(f, 'note'));
-      return { ok: `Payment recorded for ${h.name}. It's queued back to their system.` };
+      return { ok: `Payment recorded for ${h.name}. ${goesBack(c, h.unitId)}` };
     }
     case 'adjust': {
       const kind = str(f, 'kind') === 'credit' ? 'credit' : 'charge';
@@ -449,7 +472,7 @@ export function act(c: WebContext, action: string, f: URLSearchParams): { ok: st
     case 'mo_send': {
       const kind = str(f, 'kind') === 'interim' ? 'interim' : 'final';
       const h = sendStatement(x, id, kind, staffName(c), str(f, 'method') === 'bank' ? 'bank' : 'check');
-      return { ok: kind === 'interim' ? 'Interim accounting sent (simulated).' : `Deposit statement sent to ${h.name} (simulated). It's queued back to their system.` };
+      return { ok: kind === 'interim' ? 'Interim accounting sent (simulated).' : `Deposit statement sent to ${h.name} (simulated). ${goesBack(c, h.unitId)}` };
     }
     case 'autopay': {
       const on = f.get('on') === 'yes';
@@ -488,6 +511,25 @@ export function post(c: WebContext, rawUrl: string, body: string): Out {
       return redirect(withMsg(r.to ?? back, 'ok', r.ok));
     } catch (e) {
       if (e instanceof WorkflowError) return redirect(withMsg(back, 'err', e.message));
+      throw e;
+    }
+  }
+  if (m[1] === 'demo_reset') {
+    if (!can(c, 'setup.connections') || (c.session && !c.demo)) return redirect(withMsg(back, 'err', 'Only the owner can reset the demo.'));
+    return { ...redirect(back), later: resetDemo(c).then((day) => redirect(withMsg('/demo', 'ok', `The demo is back to the start, with sample dates as of ${fmtDate(day)}.`))) };
+  }
+  if (m[1].startsWith('move_')) {
+    // Moving a property checks the role and the property itself. An export comes as a file upload.
+    try {
+      let fields = f, file: { name: string; content: string } | undefined;
+      if (body.startsWith('--')) { const mp = parseMultipart(body); fields = mp.fields; file = mp.file; }
+      const r = moveAct(c, m[1], fields, file);
+      return redirect(withMsg(r.to ?? safeBack(fields.get('back')), 'ok', r.ok));
+    } catch (e) {
+      if (e instanceof WorkflowError) {
+        const b = body.startsWith('--') ? safeBack(parseMultipart(body).fields.get('back')) : back;
+        return redirect(withMsg(b, 'err', e.message));
+      }
       throw e;
     }
   }
@@ -596,6 +638,7 @@ const forbidden = (msg: string, home: string): Out => html(`<!doctype html><meta
  * only the owner, and only in the demo, can "View as" someone else.
  */
 export function serve(ctx: WebContext, g: Gate, req: Req): Out {
+  ctx.today = ctx.x.today; // a demo reset moves the day
   const url = new URL(req.url, 'http://local');
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const hdr = (n: string) => { const v = req.headers[n]; return Array.isArray(v) ? v[0] : v; };
@@ -689,8 +732,15 @@ export function startWeb(ctx: WebContext, port = 3000, host = '127.0.0.1', passw
     if (req.method === 'POST') {
       let body = '';
       req.setEncoding('utf8');
-      req.on('data', (chunk: string) => { body += chunk; if (body.length > 100_000) req.destroy(); });
-      req.on('end', () => { try { send(res, serve(ctx, g, { ...r, body })); } catch (e) { fail(res, e); } });
+      // Uploaded report exports can be a few megabytes; every other form is small.
+      const limit = /^\/do\/move_upload\b/.test(req.url ?? '') ? 8_000_000 : 100_000;
+      req.on('data', (chunk: string) => { body += chunk; if (body.length > limit) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const out = serve(ctx, g, { ...r, body });
+          if (out.later) out.later.then((o) => send(res, o), (e) => fail(res, e)); else send(res, out);
+        } catch (e) { fail(res, e); }
+      });
       return;
     }
     try { send(res, serve(ctx, g, r)); } catch (e) { fail(res, e); }
@@ -705,10 +755,8 @@ export function startWeb(ctx: WebContext, port = 3000, host = '127.0.0.1', passw
   });
 }
 
-/** The sample data plus the made-up renters, ready for the web app. */
-export async function loadWebDemo(opts: { ai?: AiProvider } = {}): Promise<WebContext & { close: () => void }> {
-  const demo = await loadDemo();
-  const x = makeOps(demo.store, demo.today);
+/** Every made-up renter, job, bill and turn, in the order they depend on each other. */
+function seedAll(x: Ops): void {
   seedWorkflows(x);
   seedWork(x);
   seedMessages(x);
@@ -720,14 +768,60 @@ export async function loadWebDemo(opts: { ai?: AiProvider } = {}): Promise<WebCo
   seedTurns(x);
   // Vendor bills last: they check against finished jobs and turns.
   seedInvoices(x);
+}
+
+/** Seeds the sample, moves its dates to this month when asked, and notes it as seeded. */
+function seedDemo(ctx: { store: Store; x: Ops }, realToday?: string): string {
+  const ai = ctx.x.ai;
+  ctx.x.ai = undefined; // the sample never calls (or bills) the AI service
+  ctx.x.today = DEMO_TODAY;
+  seedAll(ctx.x);
+  const months = realToday ? monthsToShift(DEMO_TODAY, realToday) : 0;
+  if (months) shiftDatabase(ctx.store.db, months);
+  const today = shiftIso(DEMO_TODAY, months);
+  const meta = demoMeta(ctx.store);
+  meta.set('seeded', 'yes'); meta.set('today', today); meta.set('seeded_at', new Date().toISOString());
+  ctx.x.today = today;
+  ctx.x.ai = ai;
+  return today;
+}
+
+/**
+ * The sample data plus the made-up renters, ready for the web app. `file` keeps it in a SQLite
+ * file so changes survive a restart; `currentDates` moves the sample's dates to this month.
+ * Tests use neither, so every number reads the same.
+ */
+export async function loadWebDemo(opts: { ai?: AiProvider; file?: string; currentDates?: boolean; realToday?: string } = {}): Promise<WebContext & { close: () => void }> {
+  const demo = await loadDemo({ file: opts.file });
+  const x = makeOps(demo.store, demo.today);
+  const ctx = { store: demo.store, today: demo.today, connections: demo.connections, x, close: demo.close };
+  if (!demo.saved) ctx.today = seedDemo(ctx, opts.currentDates || opts.realToday ? opts.realToday ?? new Date().toISOString().slice(0, 10) : undefined);
   // Set after seeding, so the sample requests never call (or bill) the AI service.
   x.ai = opts.ai ?? noAi();
-  return { store: demo.store, today: demo.today, connections: demo.connections, x, close: demo.close };
+  return ctx;
+}
+
+/**
+ * Starts the demo over: every change is wiped, the samples are synced again and reseeded with
+ * this month's dates. Sign-in accounts and who is signed in are kept.
+ */
+export async function resetDemo(ctx: WebContext, realToday = new Date().toISOString().slice(0, 10)): Promise<string> {
+  const db = ctx.store.db;
+  const keep = ['accounts', 'sessions', 'sqlite_sequence'];
+  const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name).filter((t) => !keep.includes(t));
+  for (const t of tables) db.exec(`DELETE FROM "${t}"`);
+  db.exec("DELETE FROM sqlite_sequence WHERE name <> 'accounts'");
+  for (const c of ctx.connections) c.summary = await syncConnector(c.connector, ctx.store);
+  ctx.today = seedDemo(ctx, realToday);
+  return ctx.today;
 }
 
 // Run directly: load the sample data and serve it.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const ctx = await loadWebDemo({ ai: aiFromEnv() });
+  // Changes are kept in data/hairent.db (HAIRENT_DATA=memory to start fresh every time), and the
+  // sample's dates move to this month the first time it's seeded (HAIRENT_DATES=fixed keeps Dec 16, 2026).
+  const dataFile = process.env.HAIRENT_DATA === 'memory' ? undefined : process.env.HAIRENT_DATA || join(root, 'data', 'hairent.db');
+  const ctx = await loadWebDemo({ ai: aiFromEnv(), file: dataFile, currentDates: process.env.HAIRENT_DATES !== 'fixed' });
   const port = Number(process.env.PORT ?? 3000);
   const host = process.env.HOST || '127.0.0.1';
   const password = process.env.DEMO_PASSWORD || undefined;
@@ -744,6 +838,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     gate.secure = process.env.COOKIE_SECURE === '1';
     const { url } = await startWeb(ctx, port, host, password, gate);
     if (password) console.log('Password gate is on (DEMO_PASSWORD).');
+    console.log(dataFile ? `Changes are saved in ${dataFile}. Sample data is as of ${ctx.today}; Setup, Demo guide, Reset the demo starts it over.` : 'Changes are kept in memory and lost when it stops (HAIRENT_DATA=memory).');
     console.log(ctx.x.ai?.available ? `AI help is on (${ctx.x.ai.name}).` : `AI help is off. ${ctx.x.ai?.why ?? ''}`);
     console.log(`\nThe app is running. Open this in your browser:\n\n    ${url}\n\n${demo ? 'Pick a sample account on the sign-in page (every sample password is "demo").' : 'Demo conveniences are off (HAIRENT_DEMO=off).'}\nPress Ctrl+C to stop.`);
   } catch (e) {

@@ -1,8 +1,14 @@
 # Putting HaiRent online
 
 The app is one small Node server with no packages to install, so it runs on almost
-any host. This is for a **demo** copy: it uses the sample data and keeps every change
-in memory, so it starts fresh each time the host restarts it.
+any host. This is for a **demo** copy: it uses the sample data and saves every change in
+`data/hairent.db` (set `HAIRENT_DATA` to another path, or `memory` to keep nothing). The
+first start moves the sample's dates to the current month; Setup → Demo guide → Reset the
+demo starts over with this month's dates.
+
+On Render, a service's own files are wiped when it redeploys or restarts, so the demo goes
+back to the start then. That's fine for showing it. To keep changes across deploys, add a
+persistent disk to the service (a paid add-on) and point `HAIRENT_DATA` at a file on it.
 
 ## What you need first
 

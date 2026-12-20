@@ -204,7 +204,7 @@ export function moveOutPanel(c: WebContext, h: Household, here: string, pop: (id
   if (m.statement) {
     const sync = m.statement.writeBackId ? (c.store.db.prepare('SELECT status FROM outbox WHERE id = ?').get(m.statement.writeBackId) as { status: string } | undefined)?.status : undefined;
     out.push(sentCard(m.statement, 'Final deposit statement'));
-    out.push(`<p class="small muted">Sent to their system: ${esc(sync ? (sync === 'pending' ? 'queued' : sync) : 'not connected')}.</p>`);
+    out.push(`<p class="small muted">Sent to their system: ${esc(sync ? (sync === 'pending' ? 'queued' : sync === 'kept' ? 'not needed, this property runs on HaiRent' : sync) : 'not connected')}.</p>`);
   }
   return out.join('');
 }

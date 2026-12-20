@@ -33,7 +33,7 @@ test('every page loads', async () => {
   const pages: [string, string][] = [
     ['/', 'Reply to Maya Thompson'], ['/leasing', 'Tours booked'], [`/leasing/${idOf('Dana Wright')}`, 'Your decision'], ['/homes', 'Maple Court'],
     ['/rent', 'NC limit'], ['/residents', 'Jordan Ellis'], ['/reports', 'Occupancy'], ['/rent-roll', 'Oak Ridge Apartments'], ['/delinquency', '$5,600.00'],
-    ['/expiring', 'Avery Brooks'], ['/checks', "doesn&#39;t match open charges"], ['/connections', 'Changes waiting to go back'],
+    ['/expiring', 'Blake Brooks'], ['/checks', "doesn&#39;t match open charges"], ['/connections', 'Changes waiting to go back'],
     ['/renter', 'Find a home'], ['/renter/homes', 'Book a tour'], [`/renter/${idOf('Sofia Ramirez')}`, 'Move in'],
   ];
   for (const [path, text] of pages) {

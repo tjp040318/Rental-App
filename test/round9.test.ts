@@ -34,7 +34,7 @@ test('the demo has a renewal at every step, sorted into the right lists', () => 
   assert.equal(renewalBucket(ctx.x, h('Jordan Ellis')), 'to_offer');
   assert.equal(renewalBucket(ctx.x, h('Morgan Diaz')), 'waiting');
   assert.equal(renewalBucket(ctx.x, h('Jamie Ortiz and Drew Ortiz')), 'to_sign');
-  assert.equal(renewalBucket(ctx.x, h('Avery Brooks')), 'moving_out');
+  assert.equal(renewalBucket(ctx.x, h('Blake Brooks')), 'moving_out');
   assert.equal(renewalBucket(ctx.x, h('Casey Morgan')), undefined, 'a lease ending in September is outside the window');
   assert.equal(nextStep(ctx.x, h('Jamie Ortiz and Drew Ortiz'))?.title, "Countersign Jamie Ortiz and Drew Ortiz's renewal");
   assert.equal(renewalTodo(ctx.x, h('Morgan Diaz'))?.who, 'renter');

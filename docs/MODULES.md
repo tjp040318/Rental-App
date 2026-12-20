@@ -129,6 +129,7 @@ come later.
 | 7 | **Reports and owner view** | Rent roll, who owes, leases ending, occupancy, leasing funnel, work order times, owner reports | — | Partly built (rounds 1 to 3) |
 | 8 | **Users, roles and portals** | Users and roles page, role and property limits on every page and button | Each household sees only its own page | **Built: roles, limits and View as.** Sign-in and adding people come later |
 | 9 | **Connectors** | Connections page, sync, write-back outbox and import files | — | Built: Rentvine API, file import for closed systems, stubs for the rest |
+| 9b | **Move to HaiRent** | Each property is Connected (its old system is the record) or Running on HaiRent. A move reads the old system's report exports, checks every balance and rent, has the owner decide what would make the books wrong, then brings over the ledger, recurring charges, deposits, vendors, open jobs and the document list. Accounting then posts the rent | — | **Built (round 13)** for Yardi report exports; sample files are made up |
 
 Why this order: leasing and rent touch every renter and every dollar, so they come
 first. Maintenance is what residents use most once they live there, and it's the
@@ -319,7 +320,7 @@ Payments, screening reports and messages are simulated. Nothing is charged or se
   the inspection changes later, the turn picks up the new steps and keeps what's sent.
 - **Unit turns page** with In progress, Coming up and Ready. Coming up flags a move-out
   whose next move-in is too close before the keys are even back (Oak Ridge 202 has one
-  day between Avery Brooks and Marcus Lee).
+  day between Blake Brooks and Marcus Lee).
 - **Steps go to people as work orders.** Tick steps and send them to a technician at
   that property or a vendor as one work order, marked urgent when the turn is at risk. A
   step is done when its work order is fixed, so nobody ticks things twice. Steps the
@@ -371,6 +372,48 @@ Payments, screening reports and messages are simulated. Nothing is charged or se
 - **AI:** with a key, it reads a pasted bill the rules couldn't, offered to the office to
   use or not, and takes a second look at every bill for prices that look high for the
   work. It never approves, changes or pays a bill.
+
+## What round 13 built (ready to demo, and the move off Yardi)
+
+- **The story: connect first, then move over.** Every property is either **Connected**
+  (Yardi, Rentvine or another system is the record; HaiRent reads from it and writes
+  changes back) or **Running on HaiRent** (HaiRent is the record; nothing goes back).
+  Setup → Move to HaiRent shows which, for each property.
+- **Moving a property off Yardi** (one at a time):
+  1. Add ten report exports as CSV: Property List, Unit Directory, Rent Roll, Resident
+     Directory, Recurring Charges, Tenant Ledger and Security Deposits (needed), plus
+     Vendor Directory, Work Order Listing and Document Index. Each file's columns are
+     checked when it's added. The demo has a button for made-up sample exports.
+  2. Run the check. It maps every column, adds up each lease's ledger against the Rent
+     Roll balance, compares the rent with what Yardi bills, and lists problems in three
+     groups: decide before the move (the books would be wrong), fix after, good to know.
+     It changes nothing.
+  3. Decide the blocking ones (use the ledger or keep the Rent Roll with an adjustment;
+     bill the Rent Roll rent or the recurring charge), tick that the last rent is posted,
+     the exports are from after it and the team has stopped entering in Yardi, and move.
+  4. The ledger history replaces what the export sync had, payments pay the oldest charges
+     first, recurring charges become what HaiRent bills, deposits and vendors (with tax ID
+     and insurance) are kept, open jobs become work orders, and the document list is kept.
+     From then on every change at that property is kept in HaiRent, not queued to Yardi.
+  5. Accounting posts each month's rent from the recurring charges. Switching back is one
+     button, with a note that anything entered since has to be entered in Yardi too.
+- **Changes are saved** in a SQLite file (`data/hairent.db`) and survive a restart.
+  **Reset the demo** (owner, Setup → Demo guide) wipes them and reseeds.
+- **Sample dates stay current.** The first start, and every reset, moves every sample
+  date forward by whole months so "today" is the 16th of this month or last month. Rent
+  stays due on the 1st, and weekdays are worked out again.
+- **The owner's Today** groups the team's open work by area and who it waits on, with
+  Every step one tab over. Everyone else keeps their own list.
+- **Demo guide**: ten minutes in three acts, each step opening the right screen as the
+  right person.
+- **Fixes**: the resident who shared the owner's first name is now Blake Brooks; Accounting
+  no longer says vendor bills and owner statements are still to come.
+
+What still needs a real customer: the exact column names of their Yardi reports (the
+sample's are made up, shaped like the usual reports), the document files themselves
+(they come from Yardi's document export, not these reports), late fees and bank
+accounts after the move, and Yardi's paid interface program if a customer wants a live
+connection instead of exports.
 
 ## Rules used (check with a North Carolina attorney before real use)
 

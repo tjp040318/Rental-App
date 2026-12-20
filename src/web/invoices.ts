@@ -17,6 +17,7 @@ import {
 import { invoiceTodos, useAiReading } from '../ops/invoices.ts';
 import type { Invoice, InvoiceLine, InvoiceStatus, InvoiceCheck, PayMethod } from '../ops/invoices.ts';
 import { turns } from '../ops/turns.ts';
+import { moves } from '../ops/moves.ts';
 
 // ── Who sees what ──────────────────────────────────────────────────────────
 
@@ -131,7 +132,17 @@ function vendorsTab(c: WebContext): string {
       edit];
   });
   return `${table(['Vendor', 'Agreed rates', 'Billed', 'Flagged by a check', ''], rows, { numeric: [2] })}
-    <p class="small muted" style="margin-top:12px">Rates here are what each invoice is checked against. A vendor that keeps getting flagged is worth a conversation before the next job goes out.</p>`;
+    <p class="small muted" style="margin-top:12px">Rates here are what each invoice is checked against. A vendor that keeps getting flagged is worth a conversation before the next job goes out.</p>${onFile(c)}`;
+}
+
+/** Vendors brought over when a property moved off its old system, with their paperwork. */
+function onFile(c: WebContext): string {
+  const list = moves(c.x).vendors();
+  if (!list.length) return '';
+  return `<h2>Vendors on file</h2><p class="small muted" style="margin-top:-4px">Brought over when a property moved to HaiRent.</p>${table(['Vendor', 'Trade', 'Tax ID', 'Insurance', 'From'], list.map((v) => [
+    `<strong>${esc(v.name)}</strong>${v.email || v.phone ? `<div class="small muted">${esc([v.email, v.phone].filter(Boolean).join(' · '))}</div>` : ''}`, esc(v.trade),
+    v.taxIdOnFile ? chip('On file', 'good') : chip('Missing', 'warn'),
+    v.insuranceExpires ? (v.insuranceExpires < c.today ? chip(`Expired ${fmtDate(v.insuranceExpires)}`, 'bad') : `<span class="small">Until ${esc(fmtDate(v.insuranceExpires))}</span>`) : '<span class="dim">Not on file</span>', esc(v.from)]))}`;
 }
 
 function enterForm(c: WebContext): string {

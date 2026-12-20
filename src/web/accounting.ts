@@ -9,6 +9,7 @@ import { rentRoll, delinquency, dataChecks } from '../product/reports.ts';
 import { openHref } from './panel.ts';
 import { statementDraft, statementDue, finalDue, daysBetween } from '../ops/moveout.ts';
 import { repairsFor, pendingFor } from '../ops/invoices.ts';
+import { rentPostingCard } from './moves.ts';
 import type { Property, Unit, Lease, LedgerEntry } from '../model.ts';
 
 import { contractFor, managementFee, feeLabel } from '../ops/owners.ts';
@@ -110,7 +111,7 @@ export function accountingPage(c: WebContext, url: URL): { body: string; tabs: s
   const paid = pays.reduce((s, p) => s + p.amountCents, 0);
   const fees = feeIssues(c);
   const outbox = new Map((c.store.db.prepare('SELECT id, status FROM outbox').all() as { id: number; status: string }[]).map((r) => [r.id, r.status]));
-  const waitingBack = pays.filter((p) => p.writeBackId && outbox.get(p.writeBackId) !== 'done').length;
+  const waitingBack = pays.filter((p) => p.writeBackId && outbox.get(p.writeBackId) !== 'done' && outbox.get(p.writeBackId) !== 'kept').length;
   const problems = dataChecks(c.store).filter((f) => seesProp(c, propertyOfRecord(c, f.recordId)));
   const ledgerHs = hs.filter((h) => h.stage === 'resident' || h.stage === 'moving_in');
   const deposits = hs.filter((h) => h.lease && (h.stage === 'resident' || h.stage === 'moving_in'));
@@ -161,7 +162,8 @@ export function accountingPage(c: WebContext, url: URL): { body: string; tabs: s
       <h2>By property</h2>${table(['Property', 'Homes', 'Occupied', 'Rent each month', 'Owed'], propRows, { numeric: [1, 3, 4] })}
     </div><div>${closeCard}
       ${fees.length ? card(`<div class="eyebrow" style="color:var(--bad)">Needs fixing</div><strong>${fees.length === 1 ? 'A late fee breaks' : `${fees.length} late fees break`} NC rules</strong><p class="muted small" style="margin:4px 0 8px">${esc(fees.map((f) => f.residents).join(', '))}</p><a href="/accounting?tab=fees">Review →</a>`) : ''}
-      ${card(`<div class="eyebrow">Not connected yet</div><p class="muted small" style="margin:0">Bank accounts, vendor bills, the general ledger and owner statements come next. Each one reads from the system you already use, the same way rent does now.</p>`)}
+      ${rentPostingCard(c)}
+      ${card(`<div class="eyebrow">Not built yet</div><p class="muted small" style="margin:0">Bank accounts, reconciliation and the general ledger come next. Vendor bills are under <a href="/invoices">Vendor invoices</a> and owner statements under Owners.</p>`)}
     </div></div>`;
   } else if (tab === 'receivables') {
     const cell = (v: number) => (v ? esc(money(v)) : '<span class="dim">–</span>');

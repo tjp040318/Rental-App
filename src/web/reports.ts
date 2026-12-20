@@ -10,6 +10,7 @@ import { CATALOG } from '../connectors/catalog.ts';
 const SYSTEM_NAMES: Record<string, string> = Object.fromEntries(CATALOG.map((c) => [c.system, c.name.replace(/ \(.*\)$/, '')]));
 SYSTEM_NAMES.yardi = 'Yardi (export)';
 SYSTEM_NAMES.csv = 'File import';
+SYSTEM_NAMES.hairent = 'HaiRent';
 export const sysName = (s: string) => SYSTEM_NAMES[s] ?? s;
 
 export function systemsIn(store: Store): string[] {
@@ -100,7 +101,7 @@ export function connectionsPage(ctx: WebContext): string {
   const waiting = outbox.map((o) => {
     const r = JSON.parse(o.request) as { op: string; payload: Record<string, unknown> };
     const what = r.op === 'vendor_bill' || r.op === 'vendor_payment' ? `${r.payload.vendor ?? ''} ${r.payload.number ?? ''}, ${money(Number(r.payload.amountCents ?? r.payload.totalCents ?? 0))}`.trim() : r.op === 'unit_ready' ? `Ready ${r.payload.readyDate}, ${r.payload.turnDays} days` : r.op === 'deposit_disposition' ? `${money(Number(r.payload.depositCents))} deposit, ${money(Number(r.payload.refundCents))} back` : r.op === 'renew_lease' ? `${(r.payload.residents as string[]).join(', ')}, ${r.payload.term} from ${r.payload.startDate}` : r.op === 'create_lease' ? `${(r.payload.residents as string[]).join(', ')}, from ${r.payload.startDate}` : r.op === 'post_payment' ? `${money(Number(r.payload.amountCents))} by ${r.payload.method}` : '';
-    return [esc(OPS[r.op] ?? r.op), esc(what), esc(byConn.get(o.connector_id)?.label.replace(/ from \/.*$/, '').replace(/\(http:\/\/127\.0\.0\.1[^)]*\)/, '').trim() ?? o.connector_id), `<span class="chip ${o.status === 'pending' ? 'warn' : o.status === 'done' ? 'good' : 'bad'}">${esc(o.status === 'pending' ? 'Waiting' : o.status)}</span>`, `<span class="small muted" style="white-space:normal">${esc(how(o.connector_id))}</span>`];
+    return [esc(OPS[r.op] ?? r.op), esc(what), esc(byConn.get(o.connector_id)?.label.replace(/ from \/.*$/, '').replace(/\(http:\/\/127\.0\.0\.1[^)]*\)/, '').trim() ?? o.connector_id), `<span class="chip ${o.status === 'pending' ? 'warn' : o.status === 'done' || o.status === 'kept' ? 'good' : 'bad'}">${esc(o.status === 'pending' ? 'Waiting' : o.status === 'kept' ? 'Kept in HaiRent' : o.status)}</span>`, `<span class="small muted" style="white-space:normal">${esc(o.status === 'kept' ? 'Nothing to send: this property runs on HaiRent now' : how(o.connector_id))}</span>`];
   });
   const files = [...new Set(outbox.filter((o) => o.status === 'pending' && byConn.get(o.connector_id)?.route === 'file_import').map((o) => o.connector_id))];
   return '<h2>Changes waiting to go back to your systems</h2><p class="muted">New leases and payments made here go back to the system that owns the home, so it stays your record of truth.</p>' +

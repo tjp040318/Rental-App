@@ -518,7 +518,7 @@ export function seedWork(x: Ops): void {
   residentConfirm(at('2026-12-08T19:40'), disp.id, byName('Jamie Ortiz and Drew Ortiz').id, true, 5, 'Fast and friendly, thank you!');
 
   // Water heater: vendor finished, invoice is over the limit and needs a manager's OK.
-  const wh = req('2026-12-12T07:15', 'Avery Brooks', { category: 'plumbing', title: 'Only lukewarm water', description: 'Shower water never gets hot, only lukewarm, since yesterday.', enterOk: true });
+  const wh = req('2026-12-12T07:15', 'Blake Brooks', { category: 'plumbing', title: 'Only lukewarm water', description: 'Shower water never gets hot, only lukewarm, since yesterday.', enterOk: true });
   assign(at('2026-12-12T08:00'), wh.id, 'acme', office, { priority: 'urgent' });
   vendorAnswer(at('2026-12-12T08:20'), wh.id, findUser('acme')!, true);
   schedule(at('2026-12-12T08:21'), wh.id, '2026-12-13T08:00', 3, vend('acme'));

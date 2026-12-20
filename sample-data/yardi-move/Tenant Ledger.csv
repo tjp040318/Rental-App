@@ -1,0 +1,87 @@
+Lease Code,Trans No,Date,Charge Code,Description,Charges,Payments
+L-5001,t20001,03/01/2026,Rent,March rent,"1,425.00",
+L-5001,t20002,03/01/2026,Payment,"Payment, ACH",,"1,425.00"
+L-5001,t20003,04/01/2026,Rent,April rent,"1,425.00",
+L-5001,t20004,04/01/2026,Payment,"Payment, ACH",,"1,425.00"
+L-5001,t20005,05/01/2026,Rent,May rent,"1,425.00",
+L-5001,t20006,05/01/2026,Payment,"Payment, ACH",,"1,425.00"
+L-5001,t20007,06/01/2026,Rent,June rent,"1,425.00",
+L-5001,t20008,06/01/2026,Payment,"Payment, ACH",,"1,425.00"
+L-5001,t20009,07/01/2026,Rent,July rent,"1,425.00",
+L-5001,t20010,07/01/2026,Payment,"Payment, ACH",,"1,425.00"
+L-5001,t20011,08/01/2026,Rent,August rent,"1,425.00",
+L-5001,t20012,08/01/2026,Payment,"Payment, ACH",,"1,425.00"
+L-5001,t20013,09/01/2026,Rent,September rent,"1,425.00",
+L-5001,t20014,09/01/2026,Payment,"Payment, ACH",,"1,425.00"
+L-5001,t20015,10/01/2026,Rent,October rent,"1,425.00",
+L-5001,t20016,10/01/2026,Payment,"Payment, ACH",,"1,425.00"
+L-5001,t20017,11/01/2026,Rent,November rent,"1,425.00",
+L-5001,t20018,11/01/2026,Payment,"Payment, ACH",,"1,425.00"
+L-5001,t20019,12/01/2026,Rent,December rent,"1,425.00",
+L-5001,t20020,12/01/2026,Payment,"Payment, ACH",,"1,425.00"
+L-5002,t20021,07/15/2026,Rent,"Rent, Jul 15 to 31 (prorated)",987.10,
+L-5002,t20022,07/15/2026,Payment,"Payment, ACH",,987.10
+L-5002,t20023,08/01/2026,Rent,August rent,"1,800.00",
+L-5002,t20024,08/02/2026,Payment,"Payment, ACH",,"1,800.00"
+L-5002,t20025,09/01/2026,Rent,September rent,"1,800.00",
+L-5002,t20026,09/02/2026,Payment,"Payment, ACH",,"1,800.00"
+L-5002,t20027,10/01/2026,Rent,October rent,"1,800.00",
+L-5002,t20028,10/02/2026,Payment,"Payment, ACH",,"1,800.00"
+L-5002,t20029,11/01/2026,Rent,November rent,"1,800.00",
+L-5002,t20030,11/06/2026,Late fee,"Late fee, November",75.00,
+L-5002,t20031,12/01/2026,Rent,December rent,"1,800.00",
+L-5002,t20032,12/02/2026,Payment,"Payment, ACH",,"1,800.00"
+L-5003,t20033,01/01/2026,Rent,January rent,"2,100.00",
+L-5003,t20034,01/02/2026,Payment,"Payment, Check",,"2,100.00"
+L-5003,t20035,02/01/2026,Rent,February rent,"2,100.00",
+L-5003,t20036,02/02/2026,Payment,"Payment, Check",,"2,100.00"
+L-5003,t20037,03/01/2026,Rent,March rent,"2,100.00",
+L-5003,t20038,03/02/2026,Payment,"Payment, Check",,"2,100.00"
+L-5003,t20039,04/01/2026,Rent,April rent,"2,100.00",
+L-5003,t20040,04/02/2026,Payment,"Payment, Check",,"2,100.00"
+L-5003,t20041,05/01/2026,Rent,May rent,"2,100.00",
+L-5003,t20042,05/02/2026,Payment,"Payment, Check",,"2,100.00"
+L-5003,t20043,06/01/2026,Rent,June rent,"2,100.00",
+L-5003,t20044,06/02/2026,Payment,"Payment, Check",,"2,100.00"
+L-5003,t20045,07/01/2026,Rent,July rent,"2,100.00",
+L-5003,t20046,07/02/2026,Payment,"Payment, Check",,"2,100.00"
+L-5003,t20047,08/01/2026,Rent,August rent,"2,100.00",
+L-5003,t20048,08/02/2026,Payment,"Payment, Check",,"2,100.00"
+L-5003,t20049,09/01/2026,Rent,September rent,"2,100.00",
+L-5003,t20050,09/02/2026,Payment,"Payment, Check",,"2,100.00"
+L-5003,t20051,10/01/2026,Rent,October rent,"2,100.00",
+L-5003,t20052,10/02/2026,Payment,"Payment, Check",,"2,100.00"
+L-5003,t20053,11/01/2026,Rent,November rent,"2,100.00",
+L-5003,t20054,11/02/2026,Payment,"Payment, Check",,"2,100.00"
+L-5003,t20055,12/01/2026,Rent,December rent,"2,100.00",
+L-5003,t20056,12/02/2026,Payment,"Payment, Check",,"2,100.00"
+L-5003,t20057,12/10/2026,Pet fee,Pet fee,75.00,
+L-5004,t20058,02/01/2026,Rent,February rent,"1,825.00",
+L-5004,t20059,02/01/2026,Payment,"Payment, ACH",,"1,825.00"
+L-5004,t20060,03/01/2026,Rent,March rent,"1,825.00",
+L-5004,t20061,03/01/2026,Payment,"Payment, ACH",,"1,825.00"
+L-5004,t20062,04/01/2026,Rent,April rent,"1,825.00",
+L-5004,t20063,04/01/2026,Payment,"Payment, ACH",,"1,825.00"
+L-5004,t20064,05/01/2026,Rent,May rent,"1,825.00",
+L-5004,t20065,05/01/2026,Payment,"Payment, ACH",,"1,825.00"
+L-5004,t20066,06/01/2026,Rent,June rent,"1,825.00",
+L-5004,t20067,06/01/2026,Payment,"Payment, ACH",,"1,825.00"
+L-5004,t20068,07/01/2026,Rent,July rent,"1,825.00",
+L-5004,t20069,07/01/2026,Payment,"Payment, ACH",,"1,825.00"
+L-5004,t20070,08/01/2026,Rent,August rent,"1,825.00",
+L-5004,t20071,08/01/2026,Payment,"Payment, ACH",,"1,825.00"
+L-5004,t20072,09/01/2026,Rent,September rent,"1,825.00",
+L-5004,t20073,09/01/2026,Payment,"Payment, ACH",,"1,825.00"
+L-5004,t20074,10/01/2026,Rent,October rent,"1,825.00",
+L-5004,t20075,10/01/2026,Payment,"Payment, ACH",,"1,825.00"
+L-5004,t20076,11/01/2026,Rent,November rent,"1,825.00",
+L-5004,t20077,11/01/2026,Payment,"Payment, ACH",,"1,825.00"
+L-5004,t20078,12/01/2026,Rent,December rent,"1,825.00",
+L-5004,t20079,12/01/2026,Payment,"Payment, ACH",,"1,825.00"
+L-5004,t20080,12/05/2026,Concession,"Concession credit, notice given",,50.00
+L-5005,t20081,10/01/2026,Rent,October rent,"1,475.00",
+L-5005,t20082,10/03/2026,Payment,"Payment, Credit card",,"1,475.00"
+L-5005,t20083,11/01/2026,Rent,November rent,"1,475.00",
+L-5005,t20084,11/03/2026,Payment,"Payment, Credit card",,"1,475.00"
+L-5005,t20085,12/01/2026,Rent,December rent,"1,475.00",
+L-5005,t20086,12/03/2026,Payment,"Payment, Credit card",,"1,475.00"
