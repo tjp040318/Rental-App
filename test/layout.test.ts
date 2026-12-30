@@ -69,12 +69,12 @@ test('search finds people, homes and jobs, only where the role can see them', ()
   assert.ok(page('avery', '/search?q=%3Cb%3E').html.includes('&lt;b&gt;'), 'what you type is escaped');
 });
 
-test('the renter app opens details in sheets, and residents get a bottom menu', () => {
+test('the renter app opens details in sheets, and residents get a menu on top and along the bottom of a phone', () => {
   const lease = render(ctx, `/renter/${idOf('Marcus Lee')}`);
   const html = String(lease.body);
   if (html.includes('Review and sign your lease')) assert.ok(html.includes('id="s-costs"') && html.includes('Due before you get keys'));
   const res = String(render(ctx, `/renter/${idOf('Jordan Ellis')}`).body);
-  assert.ok(res.includes('class="hero') && res.includes('class="tabbar"') && res.includes('id="s-autopay"'));
+  assert.ok(res.includes('class="rband"') && res.includes('class="tabbar"') && res.includes('id="s-autopay"') && res.includes('class="rnav"'));
 });
 
 test('the headline font is served from the app, not the internet', () => {

@@ -74,7 +74,7 @@ test('an offer goes out, everyone signs the same term, and the countersignature 
   // The resident sees the offer with all-in prices and signs.
   const mine = String(render(ctx, `/renter/${id}`).body);
   assert.match(mine, /Want to stay\? Pick how long/);
-  assert.match(mine, /12 months · \$1,470\.00 a month, all in · \$25\.00 more than now/);
+  assert.match(mine.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), /12 months \$1,470 a month, all in · \$25 more than now/);
   assert.match(act('kim', 'renew', { id, back: `/renter/${id}`, term: '6', signer: 'Jordan Ellis', typed: 'Jordan', agree: 'yes' }).err ?? '', /Type your full name/);
   assert.match(act('kim', 'renew', { id, back: `/renter/${id}`, term: '6', signer: 'Jordan Ellis', typed: 'jordan ellis', agree: 'yes' }).ok ?? '', /office countersigns next/);
   assert.equal(h('Jordan Ellis').renewal!.status, 'signed');

@@ -45,7 +45,28 @@ export function overview(ctx: WebContext, system: string): string {
     const u = rr.filter((r) => r.system === s);
     return [badge(s), esc(new Set(u.map((r) => r.property)).size), esc(u.length), esc(u.filter((r) => r.status.startsWith('occupied')).length)];
   });
-  return cards + '<h2>By source system</h2>' + table(['System', 'Properties', 'Units', 'Occupied'], bySystem, { numeric: [1, 2, 3] });
+  // Three small charts, one hue each, with the numbers written beside every bar so nothing hangs on colour.
+  const byProp = [...new Set(rr.map((r) => r.property))].sort().map((p) => {
+    const u = rr.filter((r) => r.property === p), occ = u.filter((r) => r.status.startsWith('occupied')).length;
+    return { label: p, value: u.length ? occ / u.length : 0, text: `${occ} of ${u.length} (${u.length ? Math.round((occ / u.length) * 100) : 0}%)` };
+  });
+  const age = owed.reduce((a, d) => ({ c: a.c + d.aging.current, b: a.b + d.aging.d31_60, n: a.n + d.aging.d61_90, o: a.o + d.aging.over90 }), { c: 0, b: 0, n: 0, o: 0 });
+  const ages = [['0 to 30 days', age.c], ['31 to 60 days', age.b], ['61 to 90 days', age.n], ['Over 90 days', age.o]].map(([l, v]) => ({ label: String(l), value: Number(v), text: money(Number(v)) }));
+  const months: { label: string; value: number; text: string }[] = [];
+  for (let k = 0; k < 3; k++) {
+    const d = new Date(`${ctx.today}T12:00:00Z`); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + k);
+    const key = d.toISOString().slice(0, 7), n = ending.filter((e) => e.endDate.startsWith(key)).length;
+    months.push({ label: d.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }), value: n, text: `${n} lease${n === 1 ? '' : 's'}` });
+  }
+  const charts = `<div class="charts">${chart('Occupancy by property', 'Occupied homes out of all homes', byProp, 1)}${chart('Who owes, by how old the charge is', `${money(owed.reduce((s, d) => s + d.owedCents, 0))} open across ${owed.length} leases`, ages)}${chart('Leases ending, by month', 'Current leases with no renewal on file', months)}</div>`;
+  return cards + charts + '<h2>By source system</h2>' + table(['System', 'Properties', 'Units', 'Occupied'], bySystem, { numeric: [1, 2, 3] });
+}
+
+/** A small bar chart in plain HTML: one bar per row, its value written out beside it, and a tooltip. */
+function chart(title: string, sub: string, rows: { label: string; value: number; text: string }[], max?: number): string {
+  const top = max ?? Math.max(1, ...rows.map((r) => r.value));
+  return `<figure class="chart card"><figcaption><h3>${esc(title)}</h3><p class="small muted">${esc(sub)}</p></figcaption>
+    <ul class="hbars">${rows.map((r) => `<li title="${esc(`${r.label}: ${r.text}`)}"><span class="hl">${esc(r.label)}</span><span class="ht"><span class="hb" style="width:${Math.max(r.value > 0 ? 1.5 : 0, Math.round((r.value / top) * 1000) / 10)}%"></span></span><span class="hv">${esc(r.text)}</span></li>`).join('')}</ul></figure>`;
 }
 
 export function rentRollPage(ctx: WebContext, system: string): string {

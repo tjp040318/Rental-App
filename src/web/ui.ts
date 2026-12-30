@@ -84,22 +84,41 @@ export function staffPage(opts: { path: string; title: string; sub?: string; eye
     }).join('')}${(g.soon ?? []).map((s) => `<div class="navitem soon"><span class="navlabel">${icon(s.toLowerCase())}${esc(s)}</span><span class="soontag">soon</span></div>`).join('')}</div>`).join('');
   const search = opts.search ? `<form class="search" action="/search" method="get" role="search"><label class="sr" for="q">Search</label>${icon('search', 15)}<input id="q" name="q" placeholder="Search people, homes, jobs" autocomplete="off" value="${esc(opts.path === '/search' ? opts.url.searchParams.get('q') ?? '' : '')}"><kbd>⌘K</kbd></form>` : '';
   return `${head(opts.title)}<body class="staff">
-<aside class="rail"><a class="brand" href="/">${mark}<span>${APP_NAME}</span></a>${search}${groups}
+<aside class="rail"><a class="brand" href="/">${mark}<span>${APP_NAME}</span></a>${search}<nav class="railnav" aria-label="Main menu">${groups}</nav>
 <div class="railfoot"><div class="whocard">${avatar(opts.userName ?? opts.who ?? 'Office', 'dark')}<div><div class="wname">${esc(opts.userName ?? 'Leasing office')}</div><div class="wrole">${esc((opts.who ?? '').split(' · ').slice(1).join(' · '))}</div></div></div>
 ${opts.viewAs ?? ''}${opts.preview === false ? '' : `<a class="swap" href="/renter">Open the resident portal →</a>`}${opts.signedIn ? signOutForm('railout') : ''}</div></aside>
 <main class="desk"><div class="top"><div>${opts.eyebrow ? `<div class="eyebrow">${esc(opts.eyebrow)}</div>` : ''}<h1>${esc(opts.title)}</h1>${opts.sub ? `<div class="sub">${opts.sub}</div>` : ''}</div>${opts.actions ? `<div class="topact">${opts.actions}</div>` : ''}</div>
 ${opts.tabs ?? ''}${flash(opts.url)}${opts.body}
-<footer>Sample data on your computer, as of ${esc(opts.today)}. Payments, screening and messages are simulated: nothing is charged or sent.</footer></main>
+<footer>Sample data on your computer, as of ${esc(new Date(`${opts.today}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }))}. Payments, screening and messages are simulated: nothing is charged or sent.</footer></main>
 ${opts.panel ?? ''}${KEYS}</body></html>`;
 }
 
-/** `resident` means a resident signed in: no switching people, no way to the staff side, and a Sign out button. */
-export function renterPage(opts: { title: string; body: string; url: URL; who?: string; back?: string; bar?: string; resident?: boolean; home?: string }): string {
+/** One link in the renter app's top menu (and its phone tab bar). */
+export interface RenterNav { href: string; label: string; icon: string; on?: boolean; count?: number; short?: string }
+
+/** `resident` means a resident signed in: no switching people, no way to the staff side, and a Sign out button.
+ * The page fills the screen: a dark band on top holds the menu and, with `band`, the page's own heading;
+ * the body sits on the paper below it. On a phone the menu moves to a tab bar at the bottom. */
+export function renterPage(opts: { title: string; body: string; url: URL; who?: string; back?: string; bar?: string; resident?: boolean; home?: string; band?: string; nav?: RenterNav[]; place?: string }): string {
   const links = opts.resident ? signOutForm('ghostout') : `<a href="/renter" class="ghostlink">Switch person</a><a href="/" class="ghostlink">Staff view</a>`;
-  return `${head(opts.title)}<body class="renter${opts.bar ? ' hasbar' : ''}">
-<header class="rtop"><a class="brand" href="${opts.home ?? '/renter'}">${mark}<span>${APP_NAME}</span></a><div class="rtopr">${opts.who ? `<span class="pill">${esc(opts.who)}</span>` : ''}${links}</div></header>
-<main class="phone">${opts.back ? `<a class="backlink" href="${opts.back}">← Back</a>` : ''}${flash(opts.url)}${opts.body}
-<footer>Demo with made-up people. Payments, screening and messages are simulated.</footer></main>${opts.bar ?? ''}${KEYS}</body></html>`;
+  const nav = opts.nav?.length ? `<nav class="rnav" aria-label="Menu">${opts.nav.map((n) => `<a href="${esc(n.href)}"${n.on ? ' class="on" aria-current="page"' : ''}>${esc(n.label)}${n.count ? `<span class="rcount" aria-label="${n.count} new">${n.count}</span>` : ''}</a>`).join('')}</nav>` : '';
+  const bar = opts.bar ?? (opts.nav && opts.nav.length > 1 ? renterTabbar(opts.nav) : '');
+  return `${head(opts.title)}<body class="renter${bar ? ' hasbar' : ''}${opts.band ? ' banded' : ''}">
+<header class="rband"><div class="rbar"><div class="rbrand"><a class="brand" href="${opts.home ?? '/renter'}">${mark}<span>${APP_NAME}</span></a>${opts.place ? `<span class="rplace">${esc(opts.place)}</span>` : ''}</div>
+${nav}<div class="rtopr">${opts.who ? `<span class="rwho">${avatar(opts.who, 'band')}<span class="rwhoname">${esc(opts.who)}</span></span>` : ''}${links}</div></div>
+${opts.band ? `<div class="rbandin">${opts.back ? `<a class="backlink" href="${opts.back}">← Back</a>` : ''}${opts.band}</div>` : ''}</header>
+<main class="rmain">${opts.back && !opts.band ? `<a class="backlink" href="${opts.back}">← Back</a>` : ''}${flash(opts.url)}${opts.body}
+<footer>Demo with made-up people. Payments, screening and messages are simulated.</footer></main>${bar}${KEYS}</body></html>`;
+}
+
+/** The same menu as a tab bar along the bottom of a phone. */
+export function renterTabbar(items: RenterNav[]): string {
+  return `<nav class="tabbar" aria-label="Menu" style="grid-template-columns:repeat(${Math.min(items.length, 5)},1fr)">${items.slice(0, 5).map((n) => `<a href="${esc(n.href)}"${n.on ? ' class="on" aria-current="page"' : ''}>${icon(n.icon, 20)}<span>${esc(n.short ?? n.label)}</span>${n.count ? `<i class="dot" aria-label="${n.count} new">${n.count}</i>` : ''}</a>`).join('')}</nav>`;
+}
+
+/** A page heading in the dark band: a small line on top, the title in serif, a sentence under it. */
+export function bandHead(eyebrow: string, title: string, sub = '', side = '', extra = ''): string {
+  return `<div class="rhero"><div class="greet">${eyebrow ? `<div class="eyebrow">${esc(eyebrow)}</div>` : ''}<h1>${esc(title)}</h1>${sub ? `<p class="rsub">${sub}</p>` : ''}${extra}</div>${side}</div>`;
 }
 
 const signOutForm = (cls: string) => `<form method="post" action="/signout" class="${cls}"><button class="linkbtn" type="submit">Sign out</button></form>`;
@@ -165,7 +184,7 @@ export function table(headers: string[], rows: string[][], opts: { numeric?: num
 export function form(action: string, id: string, back: string, inner: string, cls = ''): string {
   return `<form method="post" action="/do/${action}" class="${cls}"><input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="back" value="${esc(back)}">${inner}</form>`;
 }
-export const button = (label: string, kind: 'primary' | 'secondary' | 'ghost' | 'danger' = 'primary', extra = '') => `<button class="btn ${kind}" ${extra}>${esc(label)}</button>`;
+export const button = (label: string, kind: 'primary' | 'secondary' | 'ghost' | 'danger' | 'bright' | 'outline' = 'primary', extra = '') => `<button class="btn ${kind}" ${extra}>${esc(label)}</button>`;
 
 export function field(label: string, control: string, hint = ''): string {
   return `<label class="field"><span class="flabel">${esc(label)}</span>${control}${hint ? `<span class="fhint">${esc(hint)}</span>` : ''}</label>`;
@@ -542,6 +561,87 @@ body.signin{min-height:100vh;display:grid;place-items:center;padding:40px 16px;b
 .ghostout .linkbtn{color:var(--ink-2)}.ghostout .linkbtn:hover{color:var(--accent)}
 .railout{padding:4px 6px 2px}.railout .linkbtn{color:var(--nav-ink-3);font-size:13px;font-weight:600}.railout .linkbtn:hover{color:#fff}
 @media (max-width:480px){.signbox{padding:26px 20px 18px}.dagrid{grid-template-columns:1fr}}
+/* Staff side on a phone: the menu becomes one row that scrolls sideways, so the page starts at the top */
+.railnav{display:contents}
+@media (max-width:760px){.staff .rail{position:sticky;top:0;z-index:20;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 14px;border-right:0;border-bottom:1px solid rgba(255,255,255,.08)}
+.staff .rail .search{flex:1 1 160px;margin:0}.railnav{display:flex;gap:4px;overflow-x:auto;width:100%;scrollbar-width:none;-webkit-overflow-scrolling:touch}.railnav::-webkit-scrollbar{display:none}
+.railnav .navgroup{display:contents}.railnav .navtitle,.railnav .navitem.soon{display:none}.railnav .navitem{flex:none;white-space:nowrap;border-left:0;margin:0;gap:8px}
+.railfoot{width:100%;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0;padding:6px 0 0}.railfoot .whocard{display:none}.railfoot .viewas{border:0;padding:0;margin:0;flex:1 1 220px}.railfoot .viewas .rolehint{display:none}}
+/* Report charts: thin single-hue bars on a quiet track, values always written out */
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin:6px 0 4px}.chart{margin:0}.chart figcaption p{margin:2px 0 12px}
+.hbars{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}.hbars li{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;font-size:13px}
+.hbars .hl{color:var(--ink-2)}.hbars .hv{font-weight:600;font-variant-numeric:tabular-nums;text-align:right}.hbars .ht{grid-column:1/-1;height:8px;border-radius:99px;background:var(--sunk);overflow:hidden}
+.hbars .hb{display:block;height:100%;border-radius:4px;background:var(--accent-fill)}.hbars li:hover .hb{background:var(--accent)}
+/* Renter app, version 3: fills the screen. A dark band holds the menu and the page heading; the
+   page sits on paper below it in two columns, which stack on a phone. */
+.renter .rtop{display:none}
+.rband{background:var(--nav);color:var(--nav-ink);position:relative;overflow:hidden}
+.rband::after{content:'';position:absolute;right:-140px;top:-160px;width:520px;height:520px;border-radius:50%;background:radial-gradient(circle,rgba(94,196,182,.16),transparent 68%);pointer-events:none}
+.rbar{max-width:1240px;margin:0 auto;padding:16px 32px;display:flex;align-items:center;justify-content:space-between;gap:18px;position:relative;z-index:1}
+.rbrand{display:flex;align-items:center;gap:12px;min-width:0}.rband .brand{color:#fff;padding:0}.rplace{color:var(--nav-ink-2);font-size:14px;padding-left:12px;border-left:1px solid rgba(255,255,255,.16);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rnav{display:flex;gap:2px;flex-wrap:wrap}.rnav a{color:var(--nav-ink-2);text-decoration:none;font-weight:550;font-size:14px;padding:8px 13px;border-radius:10px;display:flex;gap:7px;align-items:center;transition:background 140ms var(--ease),color 140ms var(--ease)}
+.rnav a:hover{color:#fff;background:rgba(255,255,255,.06)}.rnav a.on{color:#fff;background:rgba(255,255,255,.10)}
+.rcount{background:var(--nav-teal);color:var(--nav);font-size:11px;font-weight:700;border-radius:99px;padding:0 7px;line-height:18px}
+.rband .rtopr{display:flex;gap:14px;align-items:center;font-size:13px}.rband .ghostlink,.rband .ghostout .linkbtn{color:var(--nav-ink-3);text-decoration:none}.rband .ghostlink:hover,.rband .ghostout .linkbtn:hover{color:#fff}
+.rwho{display:flex;gap:9px;align-items:center;color:var(--nav-ink)}.avatar.band{background:#1E2E2C;color:var(--nav-teal);width:32px;height:32px;font-size:12px}
+.rbandin{max-width:1240px;margin:0 auto;padding:28px 32px 44px;position:relative;z-index:1}
+.renter.banded .rbandin{padding-bottom:110px}
+.rbandin .backlink{color:var(--nav-ink-2);margin-bottom:14px}.rbandin .backlink:hover{color:#fff}
+.rhero{display:flex;gap:36px;flex-wrap:wrap;align-items:flex-end}.rhero .greet{flex:999 1 520px;min-width:0}
+.rhero .eyebrow{color:var(--nav-teal);font-size:12px;font-weight:700;letter-spacing:.08em}
+.rhero h1{font-family:var(--serif);font-style:italic;font-weight:400;font-size:clamp(40px,5.4vw,64px);line-height:1.02;color:#fff;margin:8px 0 0;letter-spacing:-.01em}
+.rsub{color:var(--nav-ink-2);font-size:16.5px;margin:12px 0 0;max-width:620px}.rsub a{color:var(--nav-teal)}
+.rmain{max-width:1240px;margin:0 auto;padding:28px 32px 56px}
+.renter.banded .rmain{margin-top:-76px;position:relative;z-index:2}
+.rmain>footer{margin-top:40px}
+.rgrid{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.rcol{flex:999 1 620px;min-width:0;display:flex;flex-direction:column;gap:20px}.rside{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:20px}
+.rcol>.card,.rside>.card,.rcol>.rows,.rside>.rows,.rcol>h2,.rside>h2{margin:0}
+.renter .card{border-radius:20px;padding:22px 24px;border:1px solid rgba(14,26,25,.05)}
+.renter .card h3{font-size:17px;font-weight:650}
+.renter .next{border:1px solid rgba(14,26,25,.05);box-shadow:0 1px 2px rgba(14,26,25,.05),0 26px 50px -30px rgba(14,26,25,.42);padding:26px 28px}
+.renter .next .eyebrow{font-size:12px;letter-spacing:.08em}.renter .next>h3{font-family:var(--serif);font-style:italic;font-weight:400;font-size:clamp(28px,3vw,34px);line-height:1.1;margin:2px 0 6px}
+.renter .rows{border-radius:20px}
+.rmoney{flex:1 1 320px;max-width:420px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.10);border-radius:20px;padding:20px 22px}
+.rmoney .ml{font-size:13px;color:var(--nav-ink-2)}.rmoney .mv{font-size:40px;font-weight:650;color:#fff;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.15}.rmoney .mn{font-size:13px;color:var(--nav-ink-3)}
+.rmoney .btnrow{margin-top:16px}.rmoney .btnrow>*{flex:1 1 140px}.rmoney form{display:flex}.rmoney .btn{width:100%;justify-content:center;min-height:46px;border-radius:12px;font-size:15px}
+.btn.bright{background:var(--nav-teal);color:var(--nav);font-weight:650}.btn.bright:hover{background:#7DD3C7;transform:translateY(-1px)}
+.btn.outline{background:transparent;color:#fff;border-color:rgba(255,255,255,.24)}.btn.outline:hover{border-color:#fff;background:rgba(255,255,255,.05)}
+.rmoney .dim{color:var(--nav-ink-3)}
+.rlease{margin-top:24px;max-width:560px}.rlease .bl{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:var(--nav-ink-3)}
+.rlease .bt{height:6px;border-radius:99px;background:rgba(255,255,255,.12);margin-top:8px;overflow:hidden}.rlease .bt span{display:block;height:100%;border-radius:99px;background:var(--nav-teal)}
+.rsteps{list-style:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:28px 0 0;padding:0;max-width:820px}
+.rsteps li{font-size:12.5px;color:var(--nav-ink-3);font-weight:550}.rsteps li::before{content:'';display:block;height:5px;border-radius:99px;background:rgba(255,255,255,.12);margin-bottom:8px}
+.rsteps li.done{color:var(--nav-ink-2)}.rsteps li.done::before{background:var(--nav-teal)}.rsteps li.now{color:#fff;font-weight:650}.rsteps li.now::before{background:linear-gradient(90deg,var(--nav-teal) 55%,rgba(255,255,255,.12) 55%)}
+.rsteps.stopped li.now::before{background:#E0877F}
+.shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px}
+.shortcut{background:#fff;border-radius:18px;padding:16px 18px;text-decoration:none;color:var(--ink);box-shadow:var(--lift);border:1px solid rgba(14,26,25,.05);display:flex;flex-direction:column;gap:8px;transition:transform 240ms var(--ease),box-shadow 240ms var(--ease)}
+.shortcut:hover{transform:translateY(-2px);box-shadow:var(--lift-2)}.shortcut .rico{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--accent-air);color:var(--accent)}
+.shortcut .t{font-weight:600}.shortcut .d{font-size:13px;color:var(--ink-2)}
+.radio.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.radio.tiles label{flex-direction:column;gap:2px;padding:16px 18px;border-radius:16px;position:relative}.radio.tiles input{position:absolute;top:16px;right:16px;margin:0}
+.radio.tiles .tt{font-weight:600}.radio.tiles .tv{font-size:28px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.2}.radio.tiles .td{font-size:13px;color:var(--ink-2)}
+.radio.tiles .tb{align-self:flex-start;font-size:11.5px;font-weight:700;color:var(--accent);background:var(--accent-air);border-radius:99px;padding:1px 9px;margin-top:6px}
+.homebox{background:var(--sunk);margin:-22px -24px 16px;padding:22px 24px;border-radius:20px 20px 0 0;display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.homebox .num{font-family:var(--serif);font-size:60px;line-height:1;margin-top:4px}.homebox .eyebrow{margin:0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:9px 16px;margin:0;font-size:14px}.kv dt{color:var(--ink-2)}.kv dd{margin:0;text-align:right;font-weight:500}
+.preview{display:flex;gap:12px;text-decoration:none;color:inherit}.preview .avatar{flex:none;background:var(--brand-2-air);color:var(--brand-2)}.preview .w{font-size:13px}.preview .b{font-size:14px;color:#3A3D3C}
+.rnarrow{max-width:780px}
+.homes{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:20px}.homes>.card{margin:0}
+.homes .plan{background:var(--sunk);margin:-22px -24px 16px;padding:22px 24px 18px;border-radius:20px 20px 0 0;display:flex;justify-content:space-between;align-items:flex-end;color:var(--accent)}
+.homes .plan .dim{color:var(--ink-2)}
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.pcardr{display:flex;gap:12px;align-items:center;background:#fff;border-radius:16px;padding:14px 16px;text-decoration:none;color:inherit;box-shadow:var(--lift);border:1px solid rgba(14,26,25,.05);transition:transform 240ms var(--ease),box-shadow 240ms var(--ease)}
+.pcardr:hover{transform:translateY(-2px);box-shadow:var(--lift-2)}.pcardr .t{font-weight:600}.pcardr .d{font-size:12.5px;color:var(--ink-2)}.pcardr .go{margin-left:auto;color:var(--accent)}
+.renter .tabbar{display:none}
+@media (min-width:761px){.renter .sheet .obox{top:50%;bottom:auto;transform:translate(-50%,-50%);border-radius:22px;width:min(640px,94vw);max-height:86vh;animation:fade 200ms var(--ease)}.renter .sheet .ohead::before{display:none}}
+@media (max-width:760px){
+.rbar{padding:14px 18px}.rnav,.rwhoname,.rplace{display:none}.rbandin{padding:12px 18px 34px}.renter.banded .rbandin{padding-bottom:92px}
+.rmain{padding:20px 16px 40px}.renter.banded .rmain{margin-top:-70px}.renter.hasbar .rmain{padding-bottom:118px}
+.renter .tabbar{display:grid}.rhero{gap:20px}.rmoney{max-width:none}.rsteps{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:14px}
+.renter .card{padding:20px}.renter .next{padding:22px 20px}.homebox,.homes .plan{margin:-20px -20px 16px;padding:20px}
+.shortcuts{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.shortcut{padding:12px 4px;align-items:center;text-align:center;border-radius:16px;gap:6px}.shortcut .t{font-size:12px}.shortcut .d{display:none}
+}
 @media print{.rail,.tabs,.printbar,.toasts,footer,.top .topact,.scrim,.drawer{display:none!important}.desk{padding:0}body{background:#fff}.statements{display:block}.statement{box-shadow:none;break-inside:avoid;margin-bottom:18px;animation:none}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-delay:0ms!important;transition-duration:1ms!important}@view-transition{navigation:none}}
 `;

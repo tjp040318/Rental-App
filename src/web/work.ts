@@ -282,8 +282,7 @@ export function repairsCard(c: WebContext, h: Household): string {
 
 export function reportPage(c: WebContext, h: Household): string {
   const radios = (name: string, options: [string, string][]) => `<div class="radio">${options.map(([v, l], i) => `<label><input type="radio" name="${name}" value="${esc(v)}"${i === 0 ? ' checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`;
-  return `<p class="hello">What needs fixing?</p>
-    ${card(`<p style="margin:0"><strong>Emergency?</strong> Water you can't stop, no heat, no power, a gas smell, sparks or smoke, or you can't lock your door. Tick the box below and we page the on-call technician right away, day or night. If anyone is in danger, call 911 first.</p>`, 'next')}
+  return `${card(`<p style="margin:0"><strong>Emergency?</strong> Water you can't stop, no heat, no power, a gas smell, sparks or smoke, or you can't lock your door. Tick the box below and we page the on-call technician right away, day or night. If anyone is in danger, call 911 first.</p>`, 'next')}
     ${card(form('wo_report', h.id, `/renter/${h.id}/repairs/new`, `
       ${field('What kind of problem', select('category', categoryOptions(false)))}
       ${field('In a few words', input('title', { placeholder: 'e.g. Kitchen sink leaking', required: true }))}

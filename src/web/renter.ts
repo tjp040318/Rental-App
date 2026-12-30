@@ -1,7 +1,9 @@
-// Renter side: one page per household that always shows where they are and the
-// one thing to do next. Built for a phone.
+// Renter side: one portal per household that always shows where they are and the one
+// thing to do next. It fills a computer screen in two columns and stacks on a phone.
 import type { WebContext } from './context.ts';
-import { esc, card, chip, form, button, field, input, select, overlay, icon } from './ui.ts';
+import { esc, card, chip, form, button, field, input, select, overlay, icon, avatar, bandHead } from './ui.ts';
+import type { RenterNav } from './ui.ts';
+import { messages } from '../ops/messages.ts';
 import { availability, balance, unitInfo, money, fmtDate, fmtWhen, tourKindLabel, METHOD_LABEL } from '../ops/leasing.ts';
 import { RENTER_STEPS } from '../ops/types.ts';
 import type { Household } from '../ops/types.ts';
@@ -17,17 +19,17 @@ import { statementTable } from './moveouts.ts';
 
 export function pickerPage(c: WebContext): string {
   const hs = c.x.ops.all();
-  const group = (title: string, list: Household[]) => list.length ? `<h2>${esc(title)}</h2><div class="list">${list.map((h) => {
+  const group = (title: string, list: Household[]) => list.length ? `<h2>${esc(title)}</h2><div class="people">${list.map((h) => {
     const info = unitInfo(c.x, h.unitId);
-    return `<a class="todo" href="/renter/${h.id}"><div><div class="t">${esc(h.name)}</div><div class="d">${esc(info?.label ?? 'Looking')}</div></div><span class="go">View as →</span></a>`;
+    return `<a class="pcardr" href="/renter/${h.id}">${avatar(h.name)}<div style="min-width:0"><div class="t">${esc(h.name)}</div><div class="d">${esc(info?.label.replace(', unit', ', Unit') ?? 'Looking')}</div></div><span class="go">${icon('chevron', 16)}</span></a>`;
   }).join('')}</div>` : '';
-  return `<p class="hello">Pick someone to see their view</p><p class="muted">Everyone here is made up. In the real app each renter signs in and sees only their own page.</p>
-    ${card(`<h3>Looking for a place?</h3><p class="muted" style="margin-top:0">See open homes with the full monthly price and book a tour in a minute, day or night.</p><a class="btn primary big" href="/renter/homes">Find a home</a>`)}
+  return `${card(`<div style="display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap"><div><h3>Looking for a place?</h3><p class="muted" style="margin:0">See open homes with the full monthly price and book a tour in a minute, day or night.</p></div><a class="btn primary" href="/renter/homes">Find a home</a></div>`, 'next')}
     ${group('Looking and applying', hs.filter((h) => ['inquiry', 'tour_booked', 'toured', 'applied', 'approved', 'lease_sent', 'denied'].includes(h.stage)))}
     ${group('Moving in', hs.filter((h) => h.stage === 'moving_in'))}
     ${group('Residents', hs.filter((h) => h.stage === 'resident'))}
     ${group('Moved out', hs.filter((h) => h.stage === 'moved_out'))}`;
 }
+export const pickerBand = () => bandHead('Resident portal', 'Pick someone to see their view', 'Everyone here is made up. In the real app each renter signs in and sees only their own portal.');
 
 function tourSlots(today: string): [string, string][] {
   const out: [string, string][] = [];
@@ -43,18 +45,22 @@ function radios(name: string, options: [string, string][], checked: string): str
   return `<div class="radio">${options.map(([v, l]) => `<label><input type="radio" name="${name}" value="${esc(v)}"${v === checked ? ' checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`;
 }
 
+/** A simple floor plan, drawn, so a home card has a picture without a photo. */
+const PLAN = `<svg width="96" height="70" viewBox="0 0 96 70" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="92" height="66" rx="3"/><path d="M2 38h42V2M44 38v30M64 2v36h30M44 54h-9"/></svg>`;
+
 export function homesListing(c: WebContext): string {
   const homes = availability(c.x).filter((a) => !a.heldBy);
   if (!homes.length) return '<p class="empty">No homes open right now.</p>';
-  return `<p class="hello">Open homes</p><p class="muted">Every price below is the full monthly cost: rent plus required fees. No surprises later.</p>` +
-    homes.map((a) => card(`<div class="home"><div class="dim small">${esc(a.property)}</div><h3 style="margin:0">${esc(a.label.split(', ').slice(1).join(', ').replace(/^unit/, 'Unit'))} · ${esc([a.beds ? `${a.beds} bed` : '', a.baths ? `${a.baths} bath` : '', a.sqft ? `${a.sqft} sq ft` : ''].filter(Boolean).join(' · '))}</h3>
+  return `<div class="homes">${homes.map((a) => card(`<div class="plan"><div><div class="small dim">${esc(a.property)}</div><div style="font-family:var(--serif);font-size:44px;line-height:1;color:var(--ink);margin-top:4px">${esc(a.label.split(', ').slice(1).join(', ').replace(/^unit /, ''))}</div></div>${PLAN}</div>
+      <div class="home"><div class="small muted">${esc([a.beds ? `${a.beds} bed` : '', a.baths ? `${a.baths} bath` : '', a.sqft ? `${a.sqft} sq ft` : ''].filter(Boolean).join(' · '))}</div>
       <div class="price">${esc(money(a.monthlyTotalCents))}<span class="muted small" style="font-weight:400"> a month all in</span></div>
       <div class="small muted">${esc(money(a.rentCents))} rent + ${esc(FEES.monthly.map((f) => `${money(f.cents)} ${f.label.toLowerCase()}`).join(' + '))} · ${a.availableFrom <= c.today ? 'Available now' : `Available ${esc(fmtDate(a.availableFrom))}`}</div></div>
       <details style="margin-top:12px"><summary>Book a tour</summary>${form('book_new', '', '/renter/homes', `<input type="hidden" name="unitId" value="${esc(a.unitId)}">
         ${field('Your name', input('name', { required: true }))}${field('Email', input('email', { type: 'email' }))}${field('Phone', input('phone', { type: 'tel' }), 'For the tour reminder text. Email or phone is fine.')}
         ${field('When', select('at', tourSlots(c.today)))}${radios('kind', KINDS, 'self_guided')}
-        ${button('Book my tour', 'primary', 'style="width:100%;justify-content:center"')}`)}</details>`)).join('');
+        ${button('Book my tour', 'primary', 'style="width:100%;justify-content:center"')}`)}</details>`)).join('')}</div>`;
 }
+export const homesBand = () => bandHead('Open homes', 'Find your next home', 'Every price is the full monthly cost: rent plus required fees. No surprises later.');
 
 function nextCard(eyebrow: string, title: string, body: string): string {
   return card(`<div class="eyebrow">${esc(eyebrow)}</div><h3 style="font-size:17px">${esc(title)}</h3>${body}`, 'next');
@@ -84,14 +90,13 @@ function applicationForm(c: WebContext, h: Household): string {
     ${button(`Send application and pay ${fee}`, 'primary', 'style="width:100%;justify-content:center;margin-top:6px"')}`)}`;
 }
 
-export function renterHome(c: WebContext, h: Household): string {
+export function renterHome(c: WebContext, h: Household): { band: string; body: string } {
   const { x } = c;
   const info = unitInfo(x, h.unitId);
   const first = h.name.split(' ')[0];
   const parts: string[] = [];
   const here = `/renter/${h.id}`;
   const more: More[] = [];
-  parts.push(hero(h, first, info?.label));
 
   const b = balance(x, h);
   switch (h.stage) {
@@ -162,14 +167,14 @@ export function renterHome(c: WebContext, h: Household): string {
       const rn = renewalCard(c, h, here);
       if (rn.card) parts.push(rn.card);
       if (rn.more) more.push(rn.more);
-      parts.push(nextCard(b.owedCents ? 'Balance due' : 'You\'re all paid up', b.owedCents ? money(b.owedCents) : 'Nothing due', b.owedCents ? payBox(h, b.owedCents, here) : `<p class="muted">Rent is due on the 1st. ${h.autopay?.on ? 'Autopay will pay it.' : 'Turn on autopay so you never think about it.'}</p>`));
+      parts.push(shortcuts(h, b.owedCents));
       more.push({ id: 'balance', icon: 'pay', title: 'Your balance', sub: b.owedCents ? 'What makes up what you owe' : 'Nothing open right now', value: money(b.owedCents), body: `${b.lines.length ? `<table class="lines">${b.lines.map((l) => `<tr><td>${esc(fmtDate(l.date))} · ${esc(l.description)}</td><td class="num">${money(l.openCents)}</td></tr>`).join('')}${b.paidHereCents ? `<tr><td>Paid here</td><td class="num">-${money(b.paidHereCents)}</td></tr>` : ''}<tr class="total"><td>Balance</td><td class="num">${money(b.owedCents)}</td></tr></table>` : '<p class="muted">You\'re all paid up.</p>'}${b.owedCents ? `<div style="margin-top:14px">${payBox(h, b.owedCents, here)}</div>` : ''}` });
       more.push({ id: 'autopay', icon: 'today', title: 'Autopay', sub: h.autopay?.on ? `Pays rent on the 1st by ${h.autopay.method === 'bank' ? 'bank transfer' : 'card'}` : 'Off. Turn it on and never think about rent', value: h.autopay?.on ? 'On' : 'Off', body: `${h.autopay?.on ? `<p class="muted" style="margin-top:0">On: pays your rent on the 1st by ${h.autopay.method === 'bank' ? 'bank transfer (free)' : 'card'}.</p>${form('autopay', h.id, here, `<input type="hidden" name="on" value="no">${button('Turn off', 'secondary')}`)}` :
         `<p class="muted" style="margin-top:0">Pays your rent on the 1st. You'll get a reminder 3 days before.</p>${form('autopay', h.id, here, `<input type="hidden" name="on" value="yes">${radios('method', [['bank', 'Bank transfer: free'], ['card', `Card: ${(FEES.cardFeeRate * 100).toFixed(2)}% fee each month`]], 'bank')}${button('Turn on autopay')}`)}`}` });
       const pays = x.ops.payments(h.id);
       more.push({ id: 'payments', icon: 'accounting', title: 'Payment history', sub: pays.length ? `${pays.length} payment${pays.length > 1 ? 's' : ''} made here` : 'Payments you make here show up here', body: pays.length ? `<table class="lines">${pays.slice().reverse().map((p) => `<tr><td>${esc(fmtWhen(p.at))} · ${esc(METHOD_LABEL[p.method])}${p.status === 'processing' ? ' <span class="chip gray">Processing</span>' : ''}</td><td class="num">${money(p.amountCents + p.feeCents)}</td></tr>`).join('')}</table>` : '<p class="muted">No payments yet.</p>' });
       if (h.lease) more.push(leaseSheet(h, info?.label ?? ''), docsSheet(h));
-      parts.push(repairsCard(c, h));
+      parts.push(repairsCard(c, h), paymentsCard(c, h, 3));
       break;
     }
     case 'moved_out': {
@@ -185,12 +190,14 @@ export function renterHome(c: WebContext, h: Household): string {
   if (info && !['resident', 'moved_out', 'lost'].includes(h.stage)) more.push({ id: 'home', icon: 'homes', title: 'Your home', sub: info.label, value: `${money(fullMonthlyCents(h.lease?.rentCents ?? info.rentCents))}/mo`, body: `<table class="lines"><tr><td>Home</td><td class="num">${esc(info.label)}</td></tr><tr><td>Rent</td><td class="num">${money(h.lease?.rentCents ?? info.rentCents)}</td></tr>${FEES.monthly.map((f) => `<tr><td>${esc(f.label)}</td><td class="num">${money(f.cents)}</td></tr>`).join('')}<tr class="total"><td>Every month, all in</td><td class="num">${money(fullMonthlyCents(h.lease?.rentCents ?? info.rentCents))}</td></tr></table><p class="small muted">The price you see is the price you pay. No fees show up later.</p>` });
   if (['inquiry', 'tour_booked', 'toured', 'applied', 'denied'].includes(h.stage)) more.push({ id: 'rules', icon: 'doc', title: 'How we decide', sub: 'The same written rules for everyone', body: `<ul class="small">${CRITERIA_TEXT.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` });
   more.push({ id: 'timeline', icon: 'today', title: 'Everything so far', sub: 'Your history with us, newest first', body: `<ul class="timeline">${x.ops.events(h.id).filter((e) => e.who !== 'staff').reverse().map((e) => `<li class="${e.who}"><div class="when">${esc(fmtWhen(e.at))}</div><div class="what">${esc(e.text)}</div></li>`).join('')}</ul>` });
-  if (h.stage !== 'lost') {
-    const n = unreadForRenter(c, h);
-    more.unshift({ id: 'messages', icon: 'messages', title: 'Messages', sub: n ? `${n} new from the leasing office` : 'Ask the leasing office anything', value: n ? `${n} new` : undefined, body: '', href: `/renter/${h.id}/messages` });
-  }
   const rows = more.map((m) => `<a class="row" href="${m.href ?? `#s-${m.id}`}"><span class="rico">${icon(m.icon, 18)}</span><div style="min-width:0"><div class="t">${esc(m.title)}</div><div class="d">${esc(m.sub)}</div></div>${m.value ? `<span class="v">${esc(m.value)}</span>` : ''}${icon('chevron', 16)}</a>`).join('');
-  return `${parts.join('')}<h2>${h.stage === 'resident' ? 'Your home' : 'Everything about your move'}</h2><div class="rows">${rows}</div>${more.filter((m) => !m.href).map((m) => overlay(`s-${m.id}`, m.title, m.body, 'sheet')).join('')}`;
+  const side: string[] = [];
+  if (info) side.push(homeCard(c, h));
+  if (h.stage !== 'lost') side.push(messagePreview(c, h));
+  if (['resident', 'moving_in'].includes(h.stage)) side.push(card(`<h3>The leasing office</h3><p class="muted small" style="margin:0">Message us any time and we answer within a business day. After hours, report the repair and tick emergency: the on-call technician gets paged.</p>`));
+  side.push(`<h2>${h.stage === 'resident' ? 'Everything about your home' : 'Everything about your move'}</h2><div class="rows">${rows}</div>`);
+  const body = `<div class="rgrid"><div class="rcol">${parts.join('') || card('<p class="muted" style="margin:0">Nothing needs you right now.</p>')}</div><aside class="rside" aria-label="About your home">${side.join('')}</aside></div>${more.filter((m) => !m.href).map((m) => overlay(`s-${m.id}`, m.title, m.body, 'sheet')).join('')}`;
+  return { band: homeBand(c, h, first, b.owedCents), body };
 }
 
 /** The renewal, from the resident's side: compare the options, sign, or say you're moving out. */
@@ -266,8 +273,9 @@ function renewalCard(c: WebContext, h: Household, here: string): { card?: string
     return `<tr${r.chosen === o.months ? ' class="total"' : ''}><td><strong>${esc(TERM_LABEL[o.months])}</strong><div class="small muted">${diff > 0 ? `${esc(money(diff))} more than now` : 'Same as now'}</div></td><td class="num">${esc(money(allIn(o.rentCents)))}<div class="small muted">a month, all in</div></td></tr>`;
   }).join('');
   const picking = r.chosen === undefined && unsigned.length > 0;
-  const label = (o: { months: RenewalTerm; rentCents: number }) => `${TERM_LABEL[o.months]} · ${money(allIn(o.rentCents))} a month, all in · ${o.rentCents > r.currentRentCents ? `${money(o.rentCents - r.currentRentCents)} more than now` : 'same as now'}`;
-  const choice = picking ? radios('term', r.options.map((o): [string, string] => [String(o.months), label(o)]), '12')
+  const best = Math.min(...r.options.map((o) => o.rentCents));
+  const tile = (o: { months: RenewalTerm; rentCents: number }, i: number) => `<label><input type="radio" name="term" value="${o.months}"${i === 0 ? ' checked' : ''}><span class="tt">${esc(TERM_LABEL[o.months])}</span><span class="tv">${esc(money(allIn(o.rentCents)).replace(/\.00$/, ''))}</span><span class="td">a month, all in · ${esc(o.rentCents > r.currentRentCents ? `${money(o.rentCents - r.currentRentCents).replace(/\.00$/, '')} more than now` : 'same as now')}</span>${o.rentCents === best ? '<span class="tb">Best price</span>' : ''}</label>`;
+  const choice = picking ? `<div class="radio tiles" role="radiogroup" aria-label="How long">${r.options.map(tile).join('')}</div>`
     : r.chosen !== undefined ? `<input type="hidden" name="term" value="${r.chosen}"><p class="small">${esc(r.signers.find((s) => s.signedAt)?.name ?? 'Someone')} picked <strong>${esc(TERM_LABEL[r.chosen].toLowerCase())}</strong>. Everyone on the lease signs the same one.</p>` : '';
   const late = r.respondBy! < c.today;
   const signForm = unsigned.length ? form('renew', h.id, here, `${choice}${field('Who is signing', select('signer', unsigned.map((s): [string, string] => [s.name, s.name])))}${field('Type your full name', input('typed', { required: true }))}
@@ -283,17 +291,94 @@ function renewalCard(c: WebContext, h: Household, here: string): { card?: string
 
 interface More { id: string; icon: string; title: string; sub: string; value?: string; body: string ; href?: string }
 
-/** The hero card: who you are, which home, and how far along you are. */
-function hero(h: Household, first: string, where: string | undefined): string {
-  const n = RENTER_STEPS.length;
-  const i = STEP_INDEX[h.stage];
+const monthYear = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const firstOfNextMonth = (today: string) => { const [y, m] = today.split('-').map(Number); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`; };
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+const unitShort = (label?: string) => label?.split(', ').slice(1).join(', ').replace(/^unit/, 'Unit') ?? '';
+
+/** The dark band at the top of a household's portal: who they are, how far along, and the money. */
+function homeBand(c: WebContext, h: Household, first: string, owed: number): string {
+  const info = unitInfo(c.x, h.unitId);
+  const cur = currentLease(c.x, h);
   const stopped = h.stage === 'denied' || h.stage === 'lost';
-  const done = h.stage === 'resident' || h.stage === 'moved_out';
-  const pct = done ? 100 : Math.round(((i + 0.5) / n) * 100);
-  const eyebrow = h.stage === 'moved_out' ? 'Thanks for living with us' : done ? 'Welcome home' : stopped ? 'Your search' : i >= 4 ? 'Almost home' : 'Your move';
-  return `<section class="hero${stopped ? ' stopped' : ''}"><div class="eyebrow">${esc(eyebrow)}</div><h1>Hi ${esc(first)}</h1><div class="where">${esc(where?.replace(', unit', ', Unit') ?? 'Looking for a home')}</div>
-    <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${done ? n : i}"><span style="width:${pct}%"></span></div>
-    <div class="barlabel"><span><strong>${esc(h.stage === 'moved_out' ? 'Moved out' : done ? (h.moveOut ? 'Moving out' : 'Living here') : stopped ? (h.stage === 'denied' ? 'Not approved' : 'Search closed') : RENTER_STEPS[i])}</strong>${done || stopped ? '' : ` · next: ${esc(RENTER_STEPS[i + 1] ?? 'Pay rent')}`}</span><span>${done ? 'All set' : `Step ${i + 1} of ${n}`}</span></div></section>`;
+  if (h.stage === 'resident') {
+    const r = h.renewal;
+    const sub = h.moveOut || r?.status === 'notice' ? `Your move-out is set for ${esc(fmtDate(h.moveOut?.moveOutDate ?? r?.moveOutDate ?? ''))}. Your steps are below.`
+      : r?.status === 'offered' ? 'Your renewal offer is waiting for you below.'
+      : owed > 0 ? `You have ${esc(money(owed))} due. Everything else is taken care of.` : 'You\'re all paid up, and nothing needs you right now.';
+    const since = cur?.start ? ` · Living here since ${monthYear(cur.start)}` : '';
+    let bar = '';
+    if (cur?.start && cur.end) {
+      const total = Math.max(1, daysBetween(cur.start, cur.end)), gone = Math.min(total, Math.max(0, daysBetween(cur.start, c.today)));
+      const left = daysBetween(c.today, cur.end);
+      bar = `<div class="rlease"><div class="bl"><span>Lease started ${esc(fmtDate(cur.start))}</span><span>Ends ${esc(fmtDate(cur.end))}${left >= 0 ? ` · ${left} day${left === 1 ? '' : 's'} left` : ''}</span></div><div class="bt" role="progressbar" aria-label="How far into your lease" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(gone / total * 100)}"><span style="width:${Math.round(gone / total * 100)}%"></span></div></div>`;
+    }
+    return bandHead(`${unitShort(info?.label)}${since}`, `Welcome home, ${first}`, sub, moneyTile(c, h, owed, cur?.rentCents ?? info?.rentCents ?? 0), bar);
+  }
+  if (h.stage === 'moved_out') {
+    const m = h.moveOut;
+    const sub = m?.statement ? (m.statement.stillOwedCents ? `Your deposit statement is out: ${esc(money(m.statement.stillOwedCents))} is still owed.` : `Your deposit statement is out: ${esc(money(m.statement.refundCents))} back to you.`)
+      : m?.keysBackAt ? `We got your keys on ${esc(fmtDate(m.keysBackAt.slice(0, 10)))}. Your deposit statement comes within ${MOVE_OUT.returnDays} days.` : 'Thanks for living with us.';
+    return bandHead('Thanks for living with us', `Hi ${first}`, sub, owed > 0 ? moneyTile(c, h, owed, 0) : '');
+  }
+  const n = RENTER_STEPS.length, i = STEP_INDEX[h.stage];
+  const steps = `<ol class="rsteps${stopped ? ' stopped' : ''}" aria-label="Your move, step ${i + 1} of ${n}">${RENTER_STEPS.map((s, k) => `<li class="${k < i ? 'done' : k === i ? 'now' : ''}"${k === i ? ' aria-current="step"' : ''}>${esc(s)}</li>`).join('')}</ol>`;
+  const eyebrow = stopped ? 'Your search' : i >= 4 ? 'Almost home' : 'Your move';
+  const sub = stopped ? (h.stage === 'denied' ? 'We couldn\'t approve this application. The notice below explains why and what you can do.' : 'This search is closed. Find a home any time to start again.')
+    : `${info ? `${esc(info.label.replace(', unit', ', Unit'))}. ` : ''}Next: ${esc(RENTER_STEPS[i] === 'Tour' && h.stage === 'tour_booked' ? 'your tour' : RENTER_STEPS[i].toLowerCase())}.`;
+  const price = info && !stopped ? `<div class="rmoney"><div class="ml">${esc(unitShort(info.label))}, every month, all in</div><div class="mv">${esc(money(fullMonthlyCents(h.lease?.rentCents ?? info.rentCents)))}</div><div class="mn">Rent ${esc(money(h.lease?.rentCents ?? info.rentCents))} plus required fees. The price you see is the price you pay.</div></div>` : '';
+  return bandHead(eyebrow, `Hi ${first}`, sub, price, steps);
+}
+
+/** Rent and the buttons to pay it, in the band. */
+function moneyTile(c: WebContext, h: Household, owed: number, rentCents: number): string {
+  const base = `/renter/${h.id}`;
+  if (owed > 0) {
+    const fee = cardFeeCents(owed);
+    return `<div class="rmoney"><div class="ml">Balance due now</div><div class="mv">${esc(money(owed))}</div><div class="mn"><a href="${base}/payments" style="color:var(--nav-teal)">See what it's for</a></div>
+      <div class="btnrow">${form('pay', h.id, base, `<input type="hidden" name="method" value="bank">${button('Pay by bank, free', 'bright')}`)}${form('pay', h.id, base, `<input type="hidden" name="method" value="card">${button(`Pay by card, ${money(owed + fee)}`, 'outline')}`)}</div><div class="mn" style="margin-top:8px">Simulated: no money moves.</div></div>`;
+  }
+  const monthly = fullMonthlyCents(rentCents);
+  return `<div class="rmoney"><div class="ml">Next rent, due ${esc(fmtDate(firstOfNextMonth(c.today)))}</div><div class="mv">${esc(money(monthly))}</div><div class="mn">${h.autopay?.on ? `Autopay pays it by ${h.autopay.method === 'bank' ? 'bank transfer' : 'card'}.` : `Rent ${esc(money(rentCents))} plus ${esc(money(monthly - rentCents))} in monthly fees. Nothing else is open.`}</div>
+    <div class="btnrow">${h.autopay?.on ? `<a class="btn bright" href="${base}/payments">See payments</a>` : `<a class="btn bright" href="${base}/payments#autopay">Turn on autopay</a><a class="btn outline" href="${base}/payments">Payments</a>`}</div></div>`;
+}
+
+/** Four big shortcuts under the first card, for a resident. */
+function shortcuts(h: Household, owed: number): string {
+  const base = `/renter/${h.id}`;
+  const s = (href: string, ico: string, t: string, d: string) => `<a class="shortcut" href="${href}"><span class="rico">${icon(ico, 20)}</span><span class="t">${esc(t)}</span><span class="d">${esc(d)}</span></a>`;
+  return `<nav class="shortcuts" aria-label="Shortcuts">${s(`${base}/payments`, 'pay', owed > 0 ? 'Pay now' : 'Payments', owed > 0 ? `${money(owed)} due` : 'Free by bank transfer')}${s(`${base}/repairs/new`, 'work', 'Report a repair', 'Emergencies page the on-call tech')}${s(`${base}/messages`, 'messages', 'Message the office', 'Answers within a business day')}${s(`${base}/documents`, 'doc', 'Lease and documents', 'Everything you signed')}</nav>`;
+}
+
+/** The household's home, as a card with its number drawn large. */
+function homeCard(c: WebContext, h: Household): string {
+  const info = unitInfo(c.x, h.unitId)!;
+  const cur = currentLease(c.x, h);
+  const rent = cur?.rentCents ?? h.lease?.rentCents ?? info.rentCents;
+  const rows: [string, string][] = [['Every month, all in', money(fullMonthlyCents(rent))]];
+  if (cur?.start) rows.push(['Lease', `${fmtDate(cur.start)}${cur.end ? ` to ${fmtDate(cur.end)}` : ', month to month'}`]);
+  if (h.stage === 'resident') rows.push(['Autopay', h.autopay?.on ? 'On' : 'Off']);
+  if (info.yearBuilt) rows.push(['Built', String(info.yearBuilt)]);
+  return card(`<div class="homebox"><div><div class="eyebrow">${h.stage === 'resident' ? 'Your home' : 'The home'} · ${esc(info.property.name)}</div><div class="num">${esc(info.unit.name)}</div></div><span style="color:var(--accent)">${PLAN}</span></div>
+    <dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`);
+}
+
+/** The newest message from the office, and a link to write back. */
+function messagePreview(c: WebContext, h: Household): string {
+  const t = messages(c.x).thread(h.id);
+  const last = [...t].reverse().find((m) => m.from === 'staff');
+  const n = unreadForRenter(c, h);
+  return card(`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><h3 style="margin:0">Messages</h3>${n ? chip(`${n} new`, 'teal') : ''}</div>
+    ${last ? `<a class="preview" href="/renter/${h.id}/messages" style="margin-top:12px">${avatar(last.author)}<div style="min-width:0"><div class="w"><strong>${esc(last.author)}</strong> <span class="dim">· ${esc(fmtWhen(last.at))}</span></div><div class="b">${esc(last.body.length > 140 ? `${last.body.slice(0, 137)}…` : last.body)}</div></div></a>` : '<p class="muted small" style="margin:8px 0 0">Ask the leasing office anything. We answer within a business day.</p>'}
+    <a class="btn secondary" style="margin-top:14px" href="/renter/${h.id}/messages">${last ? 'Open messages' : 'Write to the office'}</a>`);
+}
+
+/** Payments made here, newest first. */
+function paymentsCard(c: WebContext, h: Household, limit?: number): string {
+  const pays = c.x.ops.payments(h.id).slice().reverse();
+  const shown = limit ? pays.slice(0, limit) : pays;
+  return card(`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><h3 style="margin:0">${limit ? 'Recent payments' : 'Payment history'}</h3>${limit && pays.length ? `<a class="small" style="font-weight:600" href="/renter/${h.id}/payments">See every payment</a>` : ''}</div>
+    ${shown.length ? `<table class="lines" style="margin-top:10px">${shown.map((p) => `<tr><td>${esc(fmtWhen(p.at))} · ${esc(METHOD_LABEL[p.method])}${p.status === 'processing' ? ' <span class="chip gray">Processing</span>' : ''}</td><td class="num">${money(p.amountCents + p.feeCents)}</td></tr>`).join('')}</table>` : '<p class="muted small" style="margin:8px 0 0">Payments you make here show up here. Rent paid before you joined is in your lease records.</p>'}`);
 }
 
 function leaseSheet(h: Household, label: string): More {
@@ -306,11 +391,52 @@ function docsSheet(h: Household): More {
   return { id: 'docs', icon: 'doc', title: 'Documents', sub: `${l.packet.length} documents with your lease`, value: String(l.packet.length), body: `<ul class="checklist">${l.packet.map((d) => `<li><strong>${esc(d.title)}</strong><div class="small muted">${esc(d.why)}</div></li>`).join('')}</ul><p class="small dim">Sample documents. Real lease text would come from the operator's own templates.</p>` };
 }
 
-/** The bottom bar on a resident's phone: home, pay, repairs and lease, one tap each. */
-export function residentBar(h: Household, on: 'home' | 'repairs' | 'messages', unread = 0): string {
-  if (h.stage !== 'resident') return '';
-  const a = (href: string, ico: string, label: string, active = false, dot = 0) => `<a href="${href}"${active ? ' class="on" aria-current="page"' : ''}>${icon(ico, 20)}<span>${label}</span>${dot ? `<i class="dot" aria-label="${dot} new">${dot}</i>` : ''}</a>`;
-  return `<nav class="tabbar" aria-label="Resident menu">${a(`/renter/${h.id}`, 'homes', 'Home', on === 'home')}${a(`/renter/${h.id}#s-balance`, 'pay', 'Pay')}${a(`/renter/${h.id}/repairs/new`, 'work', 'Repairs', on === 'repairs')}${a(`/renter/${h.id}/messages`, 'messages', 'Messages', on === 'messages', unread)}</nav>`;
+export type RenterTab = 'home' | 'payments' | 'repairs' | 'messages' | 'documents';
+/** The household's menu: the same items on top of a computer screen and along the bottom of a phone. */
+export function renterNav(c: WebContext, h: Household, on: RenterTab): RenterNav[] {
+  const base = `/renter/${h.id}`;
+  const items: RenterNav[] = [{ href: base, label: 'Home', icon: 'homes', on: on === 'home' }];
+  if (h.stage === 'resident' || h.stage === 'moved_out') items.push({ href: `${base}/payments`, label: 'Payments', short: 'Pay', icon: 'pay', on: on === 'payments' });
+  if (h.stage === 'resident' || h.stage === 'moving_in') items.push({ href: `${base}/repairs`, label: 'Repairs', icon: 'work', on: on === 'repairs' });
+  if (h.stage !== 'lost') items.push({ href: `${base}/messages`, label: 'Messages', icon: 'messages', on: on === 'messages', count: on === 'messages' ? 0 : unreadForRenter(c, h) });
+  if (h.lease || currentLease(c.x, h)?.start) items.push({ href: `${base}/documents`, label: h.stage === 'resident' ? 'Lease and documents' : 'Documents', short: h.stage === 'resident' ? 'Lease' : 'Docs', icon: 'doc', on: on === 'documents' });
+  return items;
+}
+export const placeOf = (c: WebContext, h: Household) => unitInfo(c.x, h.unitId)?.property.name;
+
+/** The Payments page: what the balance is made of, paying it, autopay and every payment. */
+export function paymentsPage(c: WebContext, h: Household): { band: string; body: string } {
+  const b = balance(c.x, h);
+  const here = `/renter/${h.id}/payments`;
+  const cur = currentLease(c.x, h);
+  const band = bandHead('Payments', b.owedCents ? `${money(b.owedCents)} due` : 'You\'re all paid up', b.owedCents ? 'Pay by bank transfer for free, or by card with a small fee.' : `Rent is due on the 1st. ${h.autopay?.on ? 'Autopay pays it for you.' : 'Turn on autopay so you never think about it.'}`, h.stage === 'resident' || b.owedCents ? moneyTile(c, h, b.owedCents, cur?.rentCents ?? 0) : '');
+  const lines = b.lines.length ? `<table class="lines">${b.lines.map((l) => `<tr><td>${esc(fmtDate(l.date))} · ${esc(l.description)}</td><td class="num">${money(l.openCents)}</td></tr>`).join('')}${b.paidHereCents ? `<tr><td>Paid here</td><td class="num">-${money(b.paidHereCents)}</td></tr>` : ''}<tr class="total"><td>Balance</td><td class="num">${money(b.owedCents)}</td></tr></table>` : '<p class="muted" style="margin:0">Nothing open right now.</p>';
+  const autopay = h.stage !== 'resident' ? '' : card(`<h3 id="autopay">Autopay</h3>${h.autopay?.on ? `<p class="muted" style="margin-top:0">On: pays your rent on the 1st by ${h.autopay.method === 'bank' ? 'bank transfer (free)' : 'card'}.</p>${form('autopay', h.id, here, `<input type="hidden" name="on" value="no">${button('Turn off', 'secondary')}`)}` :
+    `<p class="muted" style="margin-top:0">Pays your rent on the 1st. You'll get a reminder 3 days before.</p>${form('autopay', h.id, here, `<input type="hidden" name="on" value="yes">${radios('method', [['bank', 'Bank transfer: free'], ['card', `Card: ${(FEES.cardFeeRate * 100).toFixed(2)}% fee each month`]], 'bank')}${button('Turn on autopay')}`)}`}`);
+  const body = `<div class="rgrid"><div class="rcol">${card(`<h3>What makes up your balance</h3>${lines}${b.owedCents ? `<div style="margin-top:14px">${payBox(h, b.owedCents, here)}</div>` : ''}`)}${paymentsCard(c, h)}</div>
+    <aside class="rside" aria-label="About paying">${autopay}${card(`<h3>How paying works</h3><ul class="small muted" style="margin:0;padding-left:18px"><li>Bank transfer is free and takes one to two business days.</li><li>Card is instant and adds a ${(FEES.cardFeeRate * 100).toFixed(2)}% fee, shown before you pay.</li><li>Every payment gets a receipt here.</li></ul><p class="small dim" style="margin:10px 0 0">Simulated: no money moves.</p>`)}</aside></div>`;
+  return { band, body };
+}
+
+/** The Repairs page: everything open and past, and a way to report a new one. */
+export function repairsPage(c: WebContext, h: Household): { band: string; body: string } {
+  const band = bandHead('Repairs', 'Repairs', 'Report a problem any time. You can follow every step here, from booked to fixed.', `<div class="rmoney"><div class="ml">Something wrong?</div><div class="mv" style="font-size:24px;line-height:1.3">Tell us in a minute</div><div class="mn">Water you can't stop, no heat or a gas smell? Tick emergency and we page the on-call technician.</div><div class="btnrow"><a class="btn bright" href="/renter/${h.id}/repairs/new">Report a problem</a></div></div>`);
+  return { band, body: `<div class="rgrid"><div class="rcol">${repairsCard(c, h)}</div><aside class="rside" aria-label="About repairs">${card('<h3>What happens next</h3><ol class="small muted" style="margin:0;padding-left:18px"><li>We assign it, usually the same day.</li><li>You get a text with the visit time.</li><li>You tell us when it\'s fixed and rate the visit.</li></ol>')}${card('<h3>If anyone is in danger</h3><p class="small muted" style="margin:0">Call 911 first, then tell us.</p>')}</aside></div>` };
+}
+
+/** Lease and documents: the lease's terms, what was signed with it, and any renewal or deposit statement. */
+export function documentsPage(c: WebContext, h: Household): { band: string; body: string } {
+  const info = unitInfo(c.x, h.unitId);
+  const cur = currentLease(c.x, h);
+  const band = bandHead(h.stage === 'resident' ? 'Lease and documents' : 'Documents', info ? info.label.replace(', unit', ', Unit') : 'Your documents', cur?.start ? `Your lease runs ${esc(fmtDate(cur.start))}${cur.end ? ` to ${esc(fmtDate(cur.end))}` : ', month to month'}.` : '');
+  const cards: string[] = [];
+  if (h.lease) { const l = leaseSheet(h, info?.label ?? ''); const d = docsSheet(h); cards.push(card(`<h3>${esc(l.title)}</h3>${l.body}`), card(`<h3>${esc(d.title)}</h3>${d.body}`)); }
+  else if (cur) cards.push(card(`<h3>Your lease</h3><table class="lines"><tr><td>Home</td><td class="num">${esc(info?.label ?? '')}</td></tr><tr><td>Dates</td><td class="num">${cur.start ? esc(fmtDate(cur.start)) : ''}${cur.end ? ` to ${esc(fmtDate(cur.end))}` : ''}</td></tr><tr><td>Rent</td><td class="num">${money(cur.rentCents)}</td></tr><tr><td>On the lease</td><td class="num">${esc(cur.people.join(', '))}</td></tr></table><p class="small muted" style="margin:10px 0 0">Your signed lease is kept in your property's records. Ask the office for a copy any time.</p>`));
+  const r = h.renewal;
+  if (r?.status === 'renewed' || r?.status === 'signed') { const o = r.options.find((v) => v.months === r.chosen); if (o) cards.push(card(`<h3>Your renewal</h3><p class="muted" style="margin:0">${esc(TERM_LABEL[o.months])} at ${esc(money(o.rentCents))} a month from ${esc(fmtDate(r.newStart ?? addDays(r.leaseEnd, 1)))}. ${r.status === 'signed' ? 'The office countersigns next.' : 'Signed by everyone.'}</p>`)); }
+  if (h.moveOut?.statement) cards.push(card(`<h3>Deposit statement</h3>${statementTable(h.moveOut.statement, { renter: true })}`));
+  const side = h.stage === 'resident' && (!r || r.status === 'withdrawn' || r.status === 'renewed') ? card(`<h3>Moving out?</h3><p class="small muted" style="margin-top:0">Tell us the day you'll hand back the keys. Your lease says how much notice it needs.</p><a class="btn secondary" href="/renter/${h.id}#s-moving">Give notice</a>`) : '';
+  return { band, body: `<div class="rgrid"><div class="rcol">${cards.join('') || card('<p class="muted" style="margin:0">No documents yet.</p>')}</div><aside class="rside" aria-label="About your documents">${card('<h3>Keeping copies</h3><p class="small muted" style="margin:0">Everything you sign is kept here, so you never have to ask for a copy. Sample documents in this demo.</p>')}${side}</aside></div>` };
 }
 
 function payBox(h: Household, owed: number, back: string): string {

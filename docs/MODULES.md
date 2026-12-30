@@ -459,3 +459,12 @@ The navigation is dark (#0E1A19) with a search box (Command K). Nothing needs
 JavaScript to work: tabs, panels and sheets are plain links. A small script adds
 polish on top: keyboard shortcuts, toasts, busy buttons, templates, select all and
 numbers that count up.
+
+## What round 14 built (Dec 30): the resident portal fills the screen
+
+- **One shell for every renter page.** A dark band across the top holds the menu (Home, Payments, Repairs, Messages, Lease and documents) and the page's own heading. The page sits on paper below it in two columns: the next step on the left, the home, the newest message and everything else on the right. On a phone the columns stack, the menu moves to a tab bar along the bottom, and pop-up details open as sheets; on a computer they open centered.
+- **Every stage gets its band.** Someone looking or applying sees their six steps (tour to rent) and the home's full monthly price. A resident sees how far into the lease they are and next month's rent with Pay or Autopay. Someone moved out sees where their deposit stands.
+- **New resident pages.** Payments (what the balance is made of, paying, autopay, every payment), Repairs (open and past requests, report a new one) and Lease and documents (the lease, what was signed with it, a renewal, a deposit statement). The menu only shows the pages that fit the stage, and the rest answer "not found".
+- **Renewal choices as tiles.** Each term shows its monthly price with fees, how much more than now, and which is the best price.
+- **Staff side.** Reports open on three small charts (occupancy by property, who owes by how old the charge is, leases ending by month) with every value written out. On a phone the staff menu is one row that scrolls sideways, so a page starts at the top instead of under the whole menu.
+- **Not checked yet:** nobody has looked at these screens in a browser. Layout is checked in code only.

@@ -54,8 +54,7 @@ const fileHref = (h: Household) => h.stage === 'moved_out' ? openHref('/moveouts
 /** The renter's side of the conversation. */
 export function renterMessagesPage(c: WebContext, h: Household): string {
   messages(c.x).markRead(h.id, 'renter', c.x.now());
-  return `<div class="hero slim"><div class="eyebrow">Messages</div><h1>The leasing office</h1><p>We usually answer within a few hours on weekdays.</p></div>
-    <div class="card">${bubbles(messages(c.x).thread(h.id), 'renter')}${composer(c, h, `/renter/${h.id}/messages`, { asRenter: true })}</div>`;
+  return `<div class="card">${bubbles(messages(c.x).thread(h.id), 'renter')}${composer(c, h, `/renter/${h.id}/messages`, { asRenter: true })}</div>`;
 }
 
 /** Messages from the office the renter hasn't opened yet. */

@@ -16,7 +16,7 @@ import { workHome, workOrderPage, seesWork, workAct, workAlerts, reportPage, res
 import { work } from './ops/maintenance.ts';
 import { role, findUser, ACTION_PERM, whoCan, USERS } from './auth/roles.ts';
 import type { Perm } from './auth/roles.ts';
-import { esc, staffPage, renterPage, tabs, signinPage } from './web/ui.ts';
+import { esc, staffPage, renterPage, tabs, signinPage, bandHead } from './web/ui.ts';
 import type { DemoAccount } from './web/ui.ts';
 import { Auth, SESSION_COOKIE, SESSION_HOURS, cookie, sessionUser, seedDemoAccounts, demoStaffEmail } from './auth/session.ts';
 import type { Session } from './auth/session.ts';
@@ -27,7 +27,7 @@ import { unreadFromRenters } from './ops/messages.ts';
 import type { NavGroup } from './web/ui.ts';
 import { households } from './web/context.ts';
 import { todayPage, pipelinePage, householdPage, homesPage, rentPage, residentsPage } from './web/staff.ts';
-import { pickerPage, homesListing, renterHome, residentBar } from './web/renter.ts';
+import { pickerPage, pickerBand, homesListing, homesBand, renterHome, renterNav, placeOf, paymentsPage, repairsPage, documentsPage } from './web/renter.ts';
 import { renewalsPage, renewalCount } from './web/renewals.ts';
 import { seedRenewals, sendRenewal, remindRenewal, withdrawRenewal, countersignRenewal, acceptRenewal, giveNotice, markRenewalViewed } from './ops/renewals.ts';
 import type { RenewalOption, RenewalTerm } from './ops/renewals.ts';
@@ -289,27 +289,34 @@ export function render(c: WebContext, rawUrl: string): Out {
     if (!c.connections.some((x) => x.connector.id === conn)) return notFound();
     return { status: 200, type: 'text/csv; charset=utf-8', body: sendBackCsv(c, conn), headers: { 'Content-Disposition': `attachment; filename="${conn}-changes.csv"` } };
   }
-  if (path === '/renter') return html(renterPage({ ...rmode(c), title: 'Renter app', body: pickerPage(c), url }));
-  if (path === '/renter/homes') return html(renterPage({ ...rmode(c), title: 'Find a home', body: homesListing(c), url, back: '/renter' }));
-  const rp = path.match(/^\/renter\/(h\d+)\/repairs\/(new|w\d+)$/);
-  if (rp) {
-    const h = c.x.ops.get(rp[1]);
-    const w = rp[2] === 'new' ? undefined : work(c.x).get(rp[2]);
-    if (h && ['resident', 'moving_in'].includes(h.stage) && rp[2] === 'new') return html(renterPage({ ...rmode(c), title: 'Report a problem', body: reportPage(c, h), url, who: h.name, back: `/renter/${h.id}`, bar: residentBar(h, 'repairs', unreadForRenter(c, h)) }));
-    if (h && w && w.householdId === h.id) return html(renterPage({ ...rmode(c), title: w.title, body: residentWorkPage(c, h, w), url, who: h.name, back: `/renter/${h.id}` }));
-    return notFound();
-  }
-  const rmsg = path.match(/^\/renter\/(h\d+)\/messages$/);
-  if (rmsg) {
-    const h = c.x.ops.get(rmsg[1]);
-    if (h) return html(renterPage({ ...rmode(c), title: 'Messages', body: renterMessagesPage(c, h), url, who: h.name, back: `/renter/${h.id}`, bar: residentBar(h, 'messages', 0) }));
-  }
-  const rm = path.match(/^\/renter\/(h\d+)$/);
-  if (rm) {
-    const h = c.x.ops.get(rm[1]);
+  if (path === '/renter') return html(renterPage({ ...rmode(c), title: 'Resident portal', band: pickerBand(), body: pickerPage(c), url }));
+  if (path === '/renter/homes') return html(renterPage({ ...rmode(c), title: 'Find a home', band: homesBand(), body: homesListing(c), url, back: '/renter' }));
+  const rr = path.match(/^\/renter\/(h\d+)(?:\/(messages|payments|repairs|documents))?(?:\/(new|w\d+))?$/);
+  if (rr) {
+    const h = c.x.ops.get(rr[1]);
+    if (!h) return notFound();
+    const page = (o: { title: string; band: string; body: string; tab: Parameters<typeof renterNav>[2]; back?: string }) =>
+      html(renterPage({ ...rmode(c), title: o.title, band: o.band, body: o.body, url, who: h.name, back: o.back, nav: renterNav(c, h, o.tab), place: placeOf(c, h) }));
+    const [, , section, sub] = rr;
+    const lived = ['resident', 'moving_in'].includes(h.stage);
+    if (section === 'repairs' && sub === 'new') return lived ? page({ title: 'Report a problem', tab: 'repairs', back: `/renter/${h.id}/repairs`, band: bandHead('Repairs', 'What needs fixing?', 'Tell us in a few words. We\'ll text you when it\'s booked.'), body: `<div class="rnarrow">${reportPage(c, h)}</div>` }) : notFound();
+    if (section === 'repairs' && sub) {
+      const w = work(c.x).get(sub);
+      if (!w || w.householdId !== h.id) return notFound();
+      return page({ title: w.title, tab: 'repairs', back: `/renter/${h.id}/repairs`, band: bandHead('Repair', w.title, `Reported ${esc(fmtWhen(w.createdAt))}`), body: `<div class="rnarrow">${residentWorkPage(c, h, w)}</div>` });
+    }
+    if (sub) return notFound();
+    if (section === 'repairs') { if (!lived) return notFound(); const p = repairsPage(c, h); return page({ title: 'Repairs', tab: 'repairs', ...p }); }
+    if (section === 'messages') {
+      const body = renterMessagesPage(c, h);
+      return page({ title: 'Messages', tab: 'messages', band: bandHead('Messages', 'The leasing office', 'We usually answer within a few hours on weekdays.'), body: `<div class="rnarrow">${body}</div>` });
+    }
+    if (section === 'payments') { if (!['resident', 'moved_out'].includes(h.stage)) return notFound(); const p = paymentsPage(c, h); return page({ title: 'Payments', tab: 'payments', ...p }); }
+    if (section === 'documents') { const p = documentsPage(c, h); return page({ title: 'Lease and documents', tab: 'documents', ...p }); }
     // A resident opening their own home counts as seeing the renewal offer. Staff previews don't.
-    if (h && c.session?.kind === 'resident' && c.session.subject === h.id) markRenewalViewed(c.x, h.id);
-    if (h) return html(renterPage({ ...rmode(c), title: h.name, body: renterHome(c, h), url, who: h.name, bar: residentBar(h, 'home', unreadForRenter(c, h)) }));
+    if (c.session?.kind === 'resident' && c.session.subject === h.id) markRenewalViewed(c.x, h.id);
+    const p = renterHome(c, h);
+    return page({ title: h.name, tab: 'home', ...p });
   }
   return notFound();
 }
