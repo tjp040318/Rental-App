@@ -134,8 +134,10 @@ export function signinPage(o: { error?: string; email?: string; next?: string; d
     ${groups.map((g) => `<div class="dagroup"><div class="dalabel">${esc(g)}</div><div class="dagrid">${(o.demo ?? []).filter((d) => d.group === g).map((d) =>
       `<form method="post" action="/signin">${next}<input type="hidden" name="email" value="${esc(d.email)}"><input type="hidden" name="password" value="${esc(o.demoPassword ?? '')}"><button class="dabtn" type="submit">${avatar(d.name)}<span><strong>${esc(d.name.split(',')[0])}</strong><span class="dim">${esc(d.note ?? '')}</span></span></button></form>`).join('')}</div></div>`).join('')}
     <p class="small dim" style="margin:10px 0 0">Or type any sample email above. Every sample password is <code>${esc(o.demoPassword ?? '')}</code>.</p></section>` : '';
-  return `${head('Sign in')}<body class="signin"><main class="signbox">
-<div class="signbrand">${mark}<span>${APP_NAME}</span></div>
+  return `${head('Sign in')}<body class="signin"><aside class="signside" aria-label="About ${APP_NAME}"><div class="signbrand">${mark}<span>${APP_NAME}</span></div>
+<div class="signpitch"><div class="eyebrow">For apartment companies and their residents</div><h2>Everything you run, in one calm place.</h2>
+<ul><li>Leasing, rent, repairs and move-outs, start to finish</li><li>Connects to the system you use today, then moves you over when you're ready</li><li>A resident portal people actually like using</li></ul></div>
+<div class="signfoot">Sample data. Payments, screening and messages are simulated.</div></aside><main class="signbox">
 <h1>Welcome back</h1><p class="sub">Sign in to your company or resident account.</p>
 ${o.error ? `<div class="flash bad signerr" role="alert"><span class="tmark" aria-hidden="true">!</span><span>${esc(o.error)}</span></div>` : ''}
 <form method="post" action="/signin" class="signform">${next}
@@ -567,6 +569,28 @@ body.signin{min-height:100vh;display:grid;place-items:center;padding:40px 16px;b
 .staff .rail .search{flex:1 1 160px;margin:0}.railnav{display:flex;gap:4px;overflow-x:auto;width:100%;scrollbar-width:none;-webkit-overflow-scrolling:touch}.railnav::-webkit-scrollbar{display:none}
 .railnav .navgroup{display:contents}.railnav .navtitle,.railnav .navitem.soon{display:none}.railnav .navitem{flex:none;white-space:nowrap;border-left:0;margin:0;gap:8px}
 .railfoot{width:100%;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0;padding:6px 0 0}.railfoot .whocard{display:none}.railfoot .viewas{border:0;padding:0;margin:0;flex:1 1 220px}.railfoot .viewas .rolehint{display:none}}
+/* Messages: list, conversation and who it is, side by side on a wide screen */
+.inbox.three{grid-template-columns:minmax(240px,320px) minmax(0,1fr) 280px}
+.ctx{border-left:1px solid var(--hair);background:var(--rail);padding:22px 20px;display:flex;flex-direction:column;gap:18px}
+.ctxhead{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px}.avatar.lg{width:56px;height:56px;font-size:18px}
+.ctxnext{background:#fff;border:1px solid var(--hair);border-radius:14px;padding:12px 14px}.ctxnext .eyebrow{color:var(--accent)}
+@media (max-width:1240px){.inbox.three{grid-template-columns:minmax(240px,320px) minmax(0,1fr)}.inbox.three .ctx{display:none}}
+@media (max-width:860px){.inbox.three{grid-template-columns:1fr}}
+/* Users and roles */
+.ugrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}.rgrid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}.rgrid2>.card{margin:0}
+.ucard{display:flex;gap:14px;align-items:flex-start;background:#fff;border:1px solid var(--hair);border-radius:16px;padding:16px 18px;box-shadow:var(--lift)}.uname{font-weight:650;font-size:15px}
+.perms{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;font-size:13px}.perms li{display:flex;gap:8px}.perms li::before{content:'✓';color:var(--accent);font-weight:700}
+/* Sign-in, version 2: the story on a dark panel, the form beside it */
+body.signin{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);place-items:stretch;padding:0;background:var(--ground)}
+.signside{background:var(--nav);color:var(--nav-ink);padding:44px 56px;display:flex;flex-direction:column;justify-content:space-between;gap:40px;position:relative;overflow:hidden;min-height:100vh}
+.signside::after{content:'';position:absolute;left:-160px;bottom:-200px;width:560px;height:560px;border-radius:50%;background:radial-gradient(circle,rgba(94,196,182,.18),transparent 68%);pointer-events:none}
+.signside .signbrand{color:#fff;margin:0}.signpitch{position:relative;z-index:1;max-width:520px}.signpitch .eyebrow{color:var(--nav-teal)}
+.signpitch h2{font-family:var(--serif);font-style:italic;font-weight:400;font-size:clamp(40px,4.6vw,60px);line-height:1.04;color:#fff;margin:10px 0 22px}
+.signpitch ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;color:var(--nav-ink-2);font-size:15.5px}.signpitch li{display:flex;gap:12px}.signpitch li::before{content:'';flex:none;width:8px;height:8px;border-radius:50%;background:var(--nav-teal);margin-top:8px}
+.signfoot{font-size:12.5px;color:var(--nav-ink-3);position:relative;z-index:1}
+body.signin .signbox{align-self:center;justify-self:center;margin:40px 24px;box-shadow:none;border:0;background:transparent;padding:0 8px;animation:none}
+body.signin .signbox .signbrand{display:none}
+@media (max-width:900px){body.signin{grid-template-columns:1fr}.signside{min-height:0;padding:28px 22px;gap:18px}.signpitch h2{font-size:36px;margin-bottom:14px}.signpitch ul,.signfoot{display:none}body.signin .signbox{margin:28px 16px 40px}}
 /* Report charts: thin single-hue bars on a quiet track, values always written out */
 .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin:6px 0 4px}.chart{margin:0}.chart figcaption p{margin:2px 0 12px}
 .hbars{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}.hbars li{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;font-size:13px}

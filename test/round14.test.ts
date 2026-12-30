@@ -53,3 +53,12 @@ test('reports show occupancy, how old the debt is and leases ending, with every 
 test('the staff menu is one row that a phone can scroll', () => {
   assert.ok(String(page('/').body).includes('<nav class="railnav" aria-label="Main menu">'));
 });
+
+test('staff Messages has filters and a column about the person; Users and roles has three tabs', () => {
+  const sofia = hid('Sofia Ramirez');
+  const msgs = String(page(`/messages?open=${sofia}`).body);
+  assert.ok(msgs.includes('class="inbox three"') && msgs.includes('class="ctx"'));
+  assert.match(text(page('/messages?f=residents').body), /Residents/);
+  for (const t of ['', '?tab=roles', '?tab=compare']) assert.equal(page(`/users${t}`).status, 200);
+  assert.match(text(page('/users?tab=roles').body), /Leasing agent .*Can do 7 of 20 things/);
+});

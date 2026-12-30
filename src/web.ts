@@ -261,7 +261,7 @@ export function render(c: WebContext, rawUrl: string): Out {
     const r = REPORTS[path];
     return staff(r.title, r.page(c, system), r.sub, systemFilter(c, path, system));
   }
-  if (path === '/users') return staff('Users and roles', usersPage(c), 'Who works here, what they can see, and what they can do');
+  if (path === '/users') { const u = usersPage(c, url); return staff('Users and roles', u.body, 'Who works here, what they can see, and what they can do', undefined, { tabs: u.tabs }); }
   if (path === '/work') return staff(workTitle(c), workHome(c), r.portal === 'maintenance' ? `Maintenance portal · ${esc(u.name)}` : 'Every repair at your properties, from report to fixed');
   const wm = path.match(/^\/work\/(w\d+)$/);
   if (wm) {
@@ -620,7 +620,7 @@ export function makeGate(ctx: WebContext, o: { demo: boolean; accountPassword: s
 }
 
 const DEMO_RESIDENT_STAGES = ['resident', 'moving_in', 'lease_sent', 'approved', 'applied'];
-function demoAccounts(ctx: WebContext): DemoAccount[] {
+export function demoAccounts(ctx: WebContext): DemoAccount[] {
   const staff = USERS.map((u) => ({ email: demoStaffEmail(u), name: u.name, group: role(u.role).portal === 'maintenance' ? 'Maintenance' : 'Company', note: role(u.role).label }));
   const seen = new Set<string>();
   const res = ctx.x.ops.all().filter((h) => h.email && DEMO_RESIDENT_STAGES.includes(h.stage))
